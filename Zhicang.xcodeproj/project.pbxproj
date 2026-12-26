@@ -1,0 +1,76 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		AA0000000000000000000001 = {isa = PBXBuildFile; fileRef = BB0000000000000000000001; };
+		AA0000000000000000000002 = {isa = PBXBuildFile; fileRef = BB0000000000000000000002; };
+		AA0000000000000000000003 = {isa = PBXBuildFile; fileRef = BB0000000000000000000003; };
+		AA0000000000000000000004 = {isa = PBXBuildFile; fileRef = BB0000000000000000000004; };
+		AA0000000000000000000005 = {isa = PBXBuildFile; fileRef = BB0000000000000000000005; };
+		BB0000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZhicangApp.swift; sourceTree = "<group>"; };
+		BB0000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		BB0000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		BB0000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
+		BB0000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = image.png; path = AppIcon.png; sourceTree = "<group>"; };
+		BB0000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Zhicang.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CC0000000000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CC0000000000000000000002 = {isa = PBXGroup; children = (BB0000000000000000000001, BB0000000000000000000002, BB0000000000000000000003, BB0000000000000000000004, BB0000000000000000000005); path = Zhicang; sourceTree = "<group>"; };
+		CC0000000000000000000003 = {isa = PBXGroup; children = (CC0000000000000000000002, BB0000000000000000000006); sourceTree = "<group>"; };
+		DD0000000000000000000001 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EE0000000000000000000002;
+			buildPhases = (FF0000000000000000000001, CC0000000000000000000001, FF0000000000000000000002);
+			buildRules = ();
+			dependencies = ();
+			name = Zhicang;
+			productName = Zhicang;
+			productReference = BB0000000000000000000006;
+			productType = "com.apple.product-type.application";
+		};
+		EE0000000000000000000001 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (EE0000000000000000000011, EE0000000000000000000012);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EE0000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (EE0000000000000000000021, EE0000000000000000000022);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EE0000000000000000000011 = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 16.0; SWIFT_VERSION = 5.0;}; name = Debug; };
+		EE0000000000000000000012 = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 16.0; SWIFT_VERSION = 5.0;}; name = Release; };
+		EE0000000000000000000021 = {isa = XCBuildConfiguration; buildSettings = {
+			CODE_SIGNING_ALLOWED = NO; CODE_SIGNING_REQUIRED = NO;
+			GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Zhicang/Info.plist;
+			IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = gs.vi.zhicang;
+			PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2";
+		}; name = Debug; };
+		EE0000000000000000000022 = {isa = XCBuildConfiguration; buildSettings = {
+			CODE_SIGNING_ALLOWED = NO; CODE_SIGNING_REQUIRED = NO;
+			GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Zhicang/Info.plist;
+			IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = gs.vi.zhicang;
+			PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2";
+		}; name = Release; };
+		FF0000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000001, AA0000000000000000000002, AA0000000000000000000003, AA0000000000000000000004); runOnlyForDeploymentPostprocessing = 0; };
+		FF0000000000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000005); runOnlyForDeploymentPostprocessing = 0; };
+		GG0000000000000000000001 = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500;};
+			buildConfigurationList = EE0000000000000000000001;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = CC0000000000000000000003;
+			productRefGroup = CC0000000000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (DD0000000000000000000001);
+		};
+	};
+	rootObject = GG0000000000000000000001;
+}

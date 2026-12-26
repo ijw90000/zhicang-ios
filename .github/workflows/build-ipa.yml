@@ -2,10 +2,16 @@ name: build-unsigned-ipa
 on:
   workflow_dispatch:
   push:
-    paths: ["**"]
+    paths-ignore:
+      - "dist/**"
+      - "**.md"
+concurrency:
+  group: build-unsigned-ipa-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build unsigned app
@@ -16,6 +22,7 @@ jobs:
       - name: Package IPA
         run: |
           APP=$(find build -name "Zhicang.app" -type d | head -1)
+          test -n "$APP" || { echo "Zhicang.app not found"; exit 1; }
           echo "APP=$APP"
           mkdir -p Payload
           cp -R "$APP" Payload/

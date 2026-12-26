@@ -13,6 +13,7 @@ import CryptoKit
   var serverSeq: Double = 0
   var baseline: [String:String] = [:]
   var firstSyncDone = false
+  var tombstones: [String:[String:Double]] = [:]
   let authBases = ["https://kg.vi.gs/auth", "https://auth.vi.gs", "https://daming-auth.pages.dev"]
   let syncBase = "https://daming-wms-sync.ijw90000.workers.dev"
   let colls = ["warehouses","materials","records","adjusts","memos","clearedCells","specs"]
@@ -31,6 +32,7 @@ import CryptoKit
     lastSync = o["lastSync"]?.n ?? 0
     firstSyncDone = o["firstSyncDone"] == .bool(true)
     if let b = o["baseline"]?.o { baseline = b.mapValues { $0.s } }
+    if let t = o["tombstones"]?.o { for (k,v) in t { tombstones[k] = v.o.mapValues { $0.n } } }
     if let c = o["collections"]?.o {
       for k in colls { collections[k] = (c[k]?.a ?? []).map { $0.o } }
     }
@@ -43,6 +45,7 @@ import CryptoKit
       "genId": .str(genId), "serverSeq": .num(serverSeq), "lastSync": .num(lastSync),
       "firstSyncDone": .bool(firstSyncDone),
       "baseline": .obj(baseline.mapValues { .str($0) }),
+      "tombstones": .obj(tombstones.mapValues { .obj($0.mapValues { .num($0) }) }),
       "collections": .obj(c)])
     if let d = try? JSONEncoder().encode(j) { try? d.write(to: fileURL) }
   }
@@ -195,7 +198,8 @@ import CryptoKit
       "account": .str(user), "deviceId": .str(deviceId()), "deviceLabel": .str("iOS原生版"),
       "baseSeq": .num(serverSeq), "genId": .str(genId),
       "clientTime": .num(Date().timeIntervalSince1970 * 1000),
-      "collections": .obj(c), "deleted": .arr([]),
+      "collections": .obj(c),
+      "deleted": .arr(tombstones.flatMap { coll, m in m.map { .obj(["collection": .str(coll), "uuid": .str($0.key), "deletedAt": .num($0.value)]) } }),
       "baseline": .obj(baseline.mapValues { .str($0) })])
     do {
       let j = try await request(syncBase + "/sync", method: "POST", body: payload, tok: token)
@@ -254,5 +258,34 @@ import CryptoKit
       if let j = try? await request(base + path, method: "POST", body: body, tok: token) { return j.o["ok"] == .bool(true) }
     }
     return false
+  }
+
+  var memos: [Row] { (collections["memos"] ?? []).sorted { ($0["updatedAt"]?.n ?? $0["updated"]?.n ?? 0) > ($1["updatedAt"]?.n ?? $1["updated"]?.n ?? 0) } }
+  func saveMemo(uuid: String?, content: String) {
+    let now = Date().timeIntervalSince1970 * 1000
+    var ms = collections["memos"] ?? []
+    if let uuid, let i = ms.firstIndex(where: { $0["uuid"]?.s == uuid }) {
+      ms[i]["content"] = .str(content); ms[i]["updatedAt"] = .num(now); ms[i]["updated"] = .num(now)
+    } else {
+      ms.append(["uuid": .str(UUID().uuidString.lowercased()), "content": .str(content),
+                 "updatedAt": .num(now), "updated": .num(now)])
+    }
+    collections["memos"] = ms; save()
+    Task { await syncMerge() }
+  }
+  func deleteMemo(uuid: String) {
+    let now = Date().timeIntervalSince1970 * 1000
+    var m = tombstones["memos"] ?? [:]; m[uuid] = now; tombstones["memos"] = m
+    collections["memos"] = (collections["memos"] ?? []).filter { $0["uuid"]?.s != uuid }
+    save()
+    Task { await syncMerge() }
+  }
+  func cloudPost2(_ path: String, _ body: JSONValue) async -> (Bool, String) {
+    for base in authBases {
+      if let j = try? await request(base + path, method: "POST", body: body, tok: token) {
+        return (j.o["ok"] == .bool(true), j.o["msg"]?.s ?? "")
+      }
+    }
+    return (false, "无法连接账号服务器")
   }
 }

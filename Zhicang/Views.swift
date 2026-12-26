@@ -275,6 +275,8 @@ struct MoreView: View {
         NavigationLink("药品领用/归还") { MedicineView() }
         NavigationLink("云端待入库") { IntakeView() }
         NavigationLink("导出 CSV") { ExportView() }
+        NavigationLink("备忘录") { MemoListView() }
+        NavigationLink("用户与权限") { UserAdminView() }
       }.navigationTitle("更多")
     }
   }
@@ -535,4 +537,248 @@ struct ShareSheet: UIViewControllerRepresentable {
     UIActivityViewController(activityItems: [url], applicationActivities: nil)
   }
   func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+// ---------- 备忘录（与安卓/网页 memos 同步集合一致，删除走墓碑） ----------
+func memoPlain(_ html: String) -> String {
+  var t = html.replacingOccurrences(of: "(?i)<br[^>]*>", with: "\n", options: .regularExpression)
+  t = t.replacingOccurrences(of: "(?i)</(p|div|li|h[1-6])>", with: "\n", options: .regularExpression)
+  t = t.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+  for (a,b) in [("&nbsp;"," "),("&lt;","<"),("&gt;",">"),("&quot;","\""),("&#39;","'"),("&amp;","&")] {
+    t = t.replacingOccurrences(of: a, with: b)
+  }
+  return t.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+func memoHtml(_ plain: String, keepImgsFrom old: String) -> String {
+  var esc = plain.replacingOccurrences(of: "&", with: "&amp;")
+    .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+  esc = esc.replacingOccurrences(of: "\n", with: "<br>")
+  // 原备忘里的内嵌图片原样保留（仅 data:image，与网页净化口径一致）
+  if let re = try? NSRegularExpression(pattern: "<img[^>]+src=\"(data:image/[^\"]+)\"[^>]*>", options: .caseInsensitive) {
+    let ns = old as NSString
+    for m in re.matches(in: old, range: NSRange(location: 0, length: ns.length)) {
+      esc += "<img src=\"" + ns.substring(with: m.range(at: 1)) + "\" style=\"max-width:100%;border-radius:8px;display:block;margin:6px 0\">"
+    }
+  }
+  return esc
+}
+
+struct MemoListView: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    List {
+      NavigationLink("➕ 新增备忘") { MemoEditView(memo: nil) }
+      ForEach(Array(s.memos.enumerated()), id: \.offset) { _, m in
+        NavigationLink(destination: MemoEditView(memo: m)) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text((m["content"]?.s ?? "").localizedCaseInsensitiveContains("<img") ? "📷 " + memoPlain(m["content"]?.s ?? "") : memoPlain(m["content"]?.s ?? ""))
+              .lineLimit(2)
+            Text("更新于 " + fmtDate(m["updatedAt"]?.n ?? m["updated"]?.n ?? 0))
+              .font(.caption).foregroundColor(.secondary)
+          }
+        }
+      }
+      if s.memos.isEmpty { Text("还没有备忘").foregroundColor(.secondary) }
+    }.navigationTitle("备忘录 (\(s.memos.count))")
+    .refreshable { await s.syncMerge() }
+  }
+}
+
+struct MemoEditView: View {
+  @EnvironmentObject var s: Store
+  var memo: Row?
+  @State var text = ""
+  @State var pwd = ""
+  @State var msg = ""
+  @Environment(\.dismiss) var dismiss
+  var body: some View {
+    Form {
+      Section("内容") {
+        TextEditor(text: $text).frame(minHeight: 200)
+        if (memo?["content"]?.s ?? "").localizedCaseInsensitiveContains("<img") {
+          Text("含图片，保存时图片原样保留").font(.caption).foregroundColor(.secondary)
+        }
+      }
+      Button("保存") {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { msg = "内容不能为空"; return }
+        s.saveMemo(uuid: memo?["uuid"]?.s, content: memoHtml(text, keepImgsFrom: memo?["content"]?.s ?? ""))
+        dismiss()
+      }
+      if memo != nil {
+        Section("删除（需操作密码）") {
+          SecureField("操作密码", text: $pwd).keyboardType(.numberPad)
+          Button("删除备忘", role: .destructive) {
+            guard pwd == "520" else { msg = "密码不对"; return }
+            s.deleteMemo(uuid: memo?["uuid"]?.s ?? "")
+            dismiss()
+          }
+        }
+      }
+      if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(.red) }
+    }.navigationTitle(memo == nil ? "新增备忘" : "编辑备忘")
+    .onAppear { if text.isEmpty { text = memoPlain(memo?["content"]?.s ?? "") } }
+  }
+}
+
+// ---------- 用户管理（仅管理员，云端账号 /api/users*，与安卓一致） ----------
+let PERMS: [(String,String)] = [("biz","业务办理"),("take","库存盘点"),("tool","工具借还"),
+  ("ledger","台账查询"),("material","物资主数据"),("data","数据管理"),("catalog","同步物资档案到搜索站")]
+
+struct UserAdminView: View {
+  @EnvironmentObject var s: Store
+  @State var users: [Row] = []
+  @State var msg = "正在从云端读取账号…"
+  @State var pwd = ""
+  var body: some View {
+    List {
+      if s.role != "admin" {
+        Text("仅管理员可管理用户").foregroundColor(.secondary)
+      } else {
+        NavigationLink("➕ 新增用户") { UserEditView(user: nil, reload: { Task { await load() } }) }
+        Button("🔄 刷新账号列表") { Task { await load() } }
+        if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(.secondary) }
+        ForEach(Array(users.enumerated()), id: \.offset) { _, u in
+          VStack(alignment: .leading, spacing: 4) {
+            Text((u["role"]?.s == "admin" ? "👑 " : u["pending"] == .bool(true) ? "⏳ " : u["active"] == .bool(false) ? "🚫 " : "👤 ")
+                 + (u["username"]?.s ?? "")
+                 + (u["role"]?.s == "admin" ? "（管理员·唯一）" : u["pending"] == .bool(true) ? " · 待授权" : u["active"] == .bool(false) ? " · 已停用" : "")
+                 + (u["canEditTime"] == .bool(true) && u["role"]?.s != "admin" ? " · 可改时间" : "")).font(.headline)
+            Text(u["role"]?.s == "admin" ? "全部权限" :
+                 PERMS.filter { p in (u["perms"]?.a ?? []).contains { $0.s == p.0 } }.map { $0.1 }.joined(separator: "、"))
+              .font(.caption).foregroundColor(.secondary)
+            if u["role"]?.s != "admin" {
+              HStack(spacing: 10) {
+                if u["pending"] == .bool(true) {
+                  Button("✅ 授权") { Task { await act("/api/users/update", .obj(["u": .str(u["username"]?.s ?? ""), "active": .bool(true), "pending": .bool(false)])) } }
+                }
+                NavigationLink("✏️ 编辑") { UserEditView(user: u, reload: { Task { await load() } }) }
+                if u["pending"] != .bool(true) {
+                  Button(u["active"] == .bool(false) ? "✅ 启用" : "🚫 封禁") {
+                    Task { await act("/api/users/update", .obj(["u": .str(u["username"]?.s ?? ""), "active": .bool(u["active"] == .bool(false))])) }
+                  }
+                }
+                NavigationLink("🗑 删除") { UserDeleteView(name: u["username"]?.s ?? "", reload: { Task { await load() } }) }
+              }.font(.footnote)
+            } else {
+              NavigationLink("🗝 改管理员密码") { ResetPwView(name: "admin") }
+            }
+          }
+        }
+      }
+    }.navigationTitle("用户与权限")
+    .task { await load() }
+  }
+  func load() async {
+    guard s.role == "admin" else { return }
+    if let j = await s.cloudGet("/api/users") {
+      users = (j.o["data"]?.o["users"]?.a ?? []).map { $0.o }
+      msg = users.isEmpty ? "云端暂无账号" : ""
+    } else { msg = "账号列表加载失败" }
+  }
+  func act(_ path: String, _ body: JSONValue) async {
+    let (ok, m) = await s.cloudPost2(path, body)
+    msg = ok ? "已保存到云端" : "失败：" + m
+    await load()
+  }
+}
+
+struct UserEditView: View {
+  @EnvironmentObject var s: Store
+  var user: Row?
+  var reload: () -> Void
+  @State var name = ""
+  @State var pw = ""
+  @State var perms: Set<String> = []
+  @State var canEditTime = false
+  @State var msg = ""
+  @Environment(\.dismiss) var dismiss
+  var editing: Bool { user != nil }
+  var body: some View {
+    Form {
+      if editing { HStack { Text("用户名"); Spacer(); Text(name) } }
+      else { TextField("用户名", text: $name).autocapitalization(.none) }
+      SecureField(editing ? "新密码（留空不改）" : "初始密码（至少4位）", text: $pw)
+      Section("权限") {
+        ForEach(PERMS, id: \.0) { p in
+          Toggle(p.1, isOn: Binding(get: { perms.contains(p.0) },
+            set: { if $0 { perms.insert(p.0) } else { perms.remove(p.0) } }))
+        }
+        Toggle("允许修改台账记录上的时间", isOn: $canEditTime)
+      }
+      if editing {
+        NavigationLink("🗝 重置密码") { ResetPwView(name: name) }
+      }
+      Button("保存到云端") { Task { await save() } }
+      if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(.red) }
+    }.navigationTitle(editing ? "编辑用户" : "新增用户")
+    .onAppear {
+      if name.isEmpty, let u = user {
+        name = u["username"]?.s ?? ""
+        perms = Set((u["perms"]?.a ?? []).map { $0.s })
+        canEditTime = u["canEditTime"] == .bool(true)
+      }
+    }
+  }
+  func save() async {
+    let n = name.trimmingCharacters(in: .whitespaces)
+    guard !n.isEmpty else { msg = "请输入用户名"; return }
+    if !editing && pw.count < 4 { msg = "密码至少 4 位"; return }
+    let permArr = JSONValue.arr(PERMS.filter { perms.contains($0.0) }.map { .str($0.0) })
+    let (ok, m): (Bool, String)
+    if editing {
+      (ok, m) = await s.cloudPost2("/api/users/update", .obj([
+        "u": .str(n), "perms": permArr, "canEditTime": .bool(canEditTime),
+        "newPass": .str(pw.isEmpty ? "" : s.hashPw(n, pw))]))
+    } else {
+      (ok, m) = await s.cloudPost2("/api/users/create", .obj([
+        "u": .str(n), "p": .str(s.hashPw(n, pw)), "perms": permArr, "canEditTime": .bool(canEditTime)]))
+    }
+    if ok { reload(); dismiss() } else { msg = "失败：" + m }
+  }
+}
+
+struct ResetPwView: View {
+  @EnvironmentObject var s: Store
+  var name: String
+  @State var pw = ""
+  @State var msg = ""
+  @Environment(\.dismiss) var dismiss
+  var body: some View {
+    Form {
+      SecureField("新密码（至少4位）", text: $pw)
+      Button("确认重置") {
+        guard pw.count >= 4 else { msg = "密码至少 4 位"; return }
+        Task {
+          let (ok, m) = await s.cloudPost2("/api/users/update",
+            .obj(["u": .str(name), "newPass": .str(s.hashPw(name, pw))]))
+          if ok { dismiss() } else { msg = "失败：" + m }
+        }
+      }
+      if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(.red) }
+    }.navigationTitle("重置密码 · " + name)
+  }
+}
+
+struct UserDeleteView: View {
+  @EnvironmentObject var s: Store
+  var name: String
+  var reload: () -> Void
+  @State var pwd = ""
+  @State var msg = ""
+  @Environment(\.dismiss) var dismiss
+  var body: some View {
+    Form {
+      Text("删除后该账号在任何设备都无法登录（云端账号，全局生效）。业务数据不受影响。")
+        .font(.footnote).foregroundColor(.secondary)
+      SecureField("操作密码", text: $pwd).keyboardType(.numberPad)
+      Button("删除账号「\(name)」", role: .destructive) {
+        guard pwd == "520" else { msg = "密码不对"; return }
+        Task {
+          let (ok, m) = await s.cloudPost2("/api/users/delete", .obj(["u": .str(name)]))
+          if ok { reload(); dismiss() } else { msg = "失败：" + m }
+        }
+      }
+      if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(.red) }
+    }.navigationTitle("删除用户")
+  }
 }

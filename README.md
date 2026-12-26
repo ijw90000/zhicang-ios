@@ -5,8 +5,8 @@
 - 同步 https://daming-wms-sync.ijw90000.workers.dev，GET /pull、POST /sync，collections=warehouses/materials/records/adjusts/memos/clearedCells/specs
 - 库存按台账重演（钳0/调拨封顶/盘点定格/清除标记/工具借出瀑布扣减）
 
-核心功能：云账号登录、双向合并同步/云端覆盖本地、物资库存查询（搜索/预警标红/分仓/台账明细）、入库/出库（库存校验）、台账查询。
-未含（后续）：调拨/报废/盘点/工具借还/药品/云端待入库核对/用户管理/导出/备忘编辑（数据原样保留同步，不丢失）。
+功能：云账号登录、双向合并同步/云端覆盖本地、物资库存查询、入库/出库/调拨/报废/盘点（实盘定格）/工具借出归还、工具未还清单一键归还、药品领用/归还（分类含药品/医药，备注带药品标记）、云端待入库核对确认入库/忽略回执、库存与台账 CSV 导出（操作密码 520，分享面板）、台账查询。
+未含：用户管理/备忘编辑（数据原样保留同步，不丢失）。
 
 ## 构建（无 Mac）
 GitHub Actions macos-14 云端构建未签名 IPA：.github/workflows/build-ipa.yml，产物 Zhicang-unsigned.ipa。

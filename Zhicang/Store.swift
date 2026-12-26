@@ -212,7 +212,7 @@ import CryptoKit
       } else { msg = "同步失败：" + (j.o["msg"]?.s ?? j.o["error"]?.s ?? "未知") }
     } catch { msg = "同步失败：网络异常" }
   }
-  func addRecord(type: String, mat: Row, whUuid: String, qty: Double, recipient: String, reason: String, note: String) {
+  func addRecord(type: String, mat: Row, whUuid: String, qty: Double, recipient: String, reason: String, note: String, whToUuid: String = "", batch: String = "") {
     let now = Date().timeIntervalSince1970 * 1000
     var r: Row = [
       "uuid": .str(UUID().uuidString.lowercased()),
@@ -227,9 +227,32 @@ import CryptoKit
       "updatedAt": .num(now),
       "whFromUuid": .str(type == "IN" ? "" : whUuid),
       "whToUuid": .str(type == "IN" ? whUuid : "")]
-    if type == "TRANSFER" { r["whFromUuid"] = .str(whUuid) }
+    if type == "TRANSFER" { r["whFromUuid"] = .str(whUuid); r["whToUuid"] = .str(whToUuid) }
+    if type == "TOOL_IN" || type == "STOCKTAKE" || type == "SCRAP" || type == "TOOL_OUT" { r["whFromUuid"] = .str(whUuid); r["whToUuid"] = .str("") }
     var recs = records; recs.append(r); collections["records"] = recs
     save()
     Task { await syncMerge() }
+  }
+
+  func createMaterial(name: String, spec: String, unit: String, whUuid: String) -> Row {
+    let now = Date().timeIntervalSince1970 * 1000
+    let m: Row = ["uuid": .str(UUID().uuidString.lowercased()), "name": .str(name), "spec": .str(spec),
+      "unit": .str(unit), "category": .str(""), "code": .str(""), "nameEn": .str(""),
+      "defaultWarehouseUuid": .str(whUuid), "location": .str(""), "warnQty": .num(0),
+      "createdAt": .num(now), "updatedAt": .num(now)]
+    var ms = materials; ms.append(m); collections["materials"] = ms; save()
+    return m
+  }
+  func cloudGet(_ path: String) async -> JSONValue? {
+    for base in authBases {
+      if let j = try? await request(base + path, method: "GET", body: nil, tok: token), j.o["ok"] == .bool(true) { return j }
+    }
+    return nil
+  }
+  func cloudPost(_ path: String, _ body: JSONValue) async -> Bool {
+    for base in authBases {
+      if let j = try? await request(base + path, method: "POST", body: body, tok: token) { return j.o["ok"] == .bool(true) }
+    }
+    return false
   }
 }

@@ -247,6 +247,70 @@ import CryptoKit
     var ms = materials; ms.append(m); collections["materials"] = ms; save()
     return m
   }
+  // 物资档案新增/编辑（对齐安卓：同名+同规格查重，禁止重复新增）。返回 nil=成功，否则为提示文案。
+  func saveMaterial(uuid: String?, code: String, name: String, spec: String, unit: String,
+                    category: String, nameEn: String, whUuid: String, location: String,
+                    warnQty: Double) -> String? {
+    let n = name.trimmingCharacters(in: .whitespaces)
+    let sp = spec.trimmingCharacters(in: .whitespaces)
+    guard !n.isEmpty else { return "物资名称不能为空" }
+    if materials.contains(where: {
+      ($0["uuid"]?.s ?? "") != (uuid ?? "")
+        && ($0["name"]?.s ?? "").trimmingCharacters(in: .whitespaces) == n
+        && ($0["spec"]?.s ?? "").trimmingCharacters(in: .whitespaces) == sp
+    }) {
+      return uuid == nil
+        ? "重复规格物资，禁止重复新增：\(n)（规格 \(sp.isEmpty ? "未填" : sp)）"
+        : "已有同名同规格物资：\(n)（规格 \(sp.isEmpty ? "未填" : sp)），不能改成重复档案"
+    }
+    let now = Date().timeIntervalSince1970 * 1000
+    var ms = materials
+    if let uuid, let i = ms.firstIndex(where: { $0["uuid"]?.s == uuid }) {
+      ms[i]["code"] = .str(code.trimmingCharacters(in: .whitespaces))
+      ms[i]["name"] = .str(n)
+      ms[i]["spec"] = .str(sp)
+      ms[i]["unit"] = .str(unit.trimmingCharacters(in: .whitespaces))
+      ms[i]["category"] = .str(category.trimmingCharacters(in: .whitespaces))
+      ms[i]["nameEn"] = .str(nameEn.trimmingCharacters(in: .whitespaces))
+      ms[i]["defaultWarehouseUuid"] = .str(whUuid)
+      ms[i]["location"] = .str(location.trimmingCharacters(in: .whitespaces))
+      ms[i]["warnQty"] = .num(warnQty)
+      ms[i]["updatedAt"] = .num(now)
+    } else {
+      ms.append(["uuid": .str(UUID().uuidString.lowercased()),
+                 "code": .str(code.trimmingCharacters(in: .whitespaces)),
+                 "name": .str(n), "spec": .str(sp),
+                 "unit": .str(unit.trimmingCharacters(in: .whitespaces)),
+                 "category": .str(category.trimmingCharacters(in: .whitespaces)),
+                 "nameEn": .str(nameEn.trimmingCharacters(in: .whitespaces)),
+                 "defaultWarehouseUuid": .str(whUuid),
+                 "location": .str(location.trimmingCharacters(in: .whitespaces)),
+                 "warnQty": .num(warnQty),
+                 "createdAt": .num(now), "updatedAt": .num(now)])
+    }
+    collections["materials"] = ms
+    save()
+    Task { await syncMerge() }
+    return nil
+  }
+  // 删除物资：走墓碑 tombstones["materials"] 并同步（台账记录保留，不连带删除）
+  func deleteMaterial(uuid: String) {
+    guard !uuid.isEmpty else { return }
+    let now = Date().timeIntervalSince1970 * 1000
+    var m = tombstones["materials"] ?? [:]; m[uuid] = now; tombstones["materials"] = m
+    collections["materials"] = materials.filter { $0["uuid"]?.s != uuid }
+    save()
+    Task { await syncMerge() }
+  }
+  // 领用人历史补全：从台账 recipient 去重，按出现次数倒序
+  var recipientHistory: [String] {
+    var counts: [String:Int] = [:]
+    for r in records {
+      let v = (r["recipient"]?.s ?? "").trimmingCharacters(in: .whitespaces)
+      if !v.isEmpty { counts[v, default: 0] += 1 }
+    }
+    return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map { $0.key }
+  }
   func cloudGet(_ path: String) async -> JSONValue? {
     for base in authBases {
       if let j = try? await request(base + path, method: "GET", body: nil, tok: token), j.o["ok"] == .bool(true) { return j }

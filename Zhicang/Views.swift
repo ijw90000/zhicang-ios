@@ -240,7 +240,7 @@ struct HomeView: View {
   @AppStorage("dmPerson") var person = "徐维明"
   var body: some View {
     let cells = s.stockCells()
-    let total = s.materials.reduce(0.0) { $0 + s.totalStock($0["uuid"]?.s ?? "", cells: cells) }
+    let total = s.materials.reduce(0.0) { $0 + s.totalStock($1["uuid"]?.s ?? "", cells: cells) }
     let cal = Calendar.current
     let today0 = cal.startOfDay(for: Date()).timeIntervalSince1970 * 1000
     let todayIn = s.records.filter { ($0["type"]?.s ?? "") == "IN" && ($0["ts"]?.n ?? 0) >= today0 }.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }
@@ -1293,14 +1293,17 @@ struct MailBackupView: View {
 }
 struct RecipientUnitView: View {
   @EnvironmentObject var s: Store
-  var body: some View {
+  var pairs: [(key: String, value: Set<String>)] {
     var map: [String:Set<String>] = [:]
     for r in s.records {
       let who = (r["recipient"]?.s ?? "").trimmingCharacters(in: .whitespaces)
       let unit = (r["recipientUnit"]?.s ?? "").trimmingCharacters(in: .whitespaces)
       if !who.isEmpty { map[who, default: []].insert(unit) }
     }
-    let list = map.sorted { $0.key < $1.key }
+    return map.sorted { $0.key < $1.key }
+  }
+  var body: some View {
+    let list = pairs
     List {
       ForEach(Array(list.enumerated()), id: \.offset) { _, pair in
         HStack {
@@ -1402,7 +1405,7 @@ struct DataMgmtView: View {
           navBtn("📊 库存分析（呆滞物资 / 报废率）", StockAnalysisView())
           btn("🔧 按台账重建库存（校正错位）") {
             let cells = s.stockCells()
-            let total = s.materials.reduce(0.0) { $0 + s.totalStock($0["uuid"]?.s ?? "", cells: cells) }
+            let total = s.materials.reduce(0.0) { $0 + s.totalStock($1["uuid"]?.s ?? "", cells: cells) }
             msg = "已按台账重演库存：物资 \(s.materials.count) 种，库存总量 \(fmtQ(total))（库存本就由台账实时推导）"
           }
           navBtn("🔍 库存对账（台账 ↔ 库存核验）", StockCheckView())
@@ -1509,7 +1512,7 @@ struct DataMgmtView: View {
   }
   func htmlReport() -> URL {
     let cells = s.stockCells()
-    let total = s.materials.reduce(0.0) { $0 + s.totalStock($0["uuid"]?.s ?? "", cells: cells) }
+    let total = s.materials.reduce(0.0) { $0 + s.totalStock($1["uuid"]?.s ?? "", cells: cells) }
     let low = s.materials.filter { s.totalStock($0["uuid"]?.s ?? "", cells: cells) <= ($0["warnQty"]?.n ?? 0) }.count
     let html = """
     <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -1606,7 +1609,7 @@ struct StockCheckView: View {
         HStack { Text("物资种类"); Spacer(); Text("\(s.materials.count)") }
         HStack { Text("台账条数"); Spacer(); Text("\(s.records.count)") }
         HStack { Text("库存总量"); Spacer()
-          Text(fmtQ(s.materials.reduce(0.0) { $0 + s.totalStock($0["uuid"]?.s ?? "", cells: cells) })) }
+          Text(fmtQ(s.materials.reduce(0.0) { $0 + s.totalStock($1["uuid"]?.s ?? "", cells: cells) })) }
         HStack { Text("零库存"); Spacer()
           Text("\(s.materials.filter { s.totalStock($0["uuid"]?.s ?? "", cells: cells) <= 0 }.count) 种") }
       }
@@ -1615,13 +1618,16 @@ struct StockCheckView: View {
 }
 struct DataHealthView: View {
   @EnvironmentObject var s: Store
-  var body: some View {
-    let cells = s.stockCells()
+  var dupCount: Int {
     var seen: [String:Int] = [:]
     for m in s.materials {
       seen[(m["name"]?.s ?? "") + "|" + (m["spec"]?.s ?? ""), default: 0] += 1
     }
-    let dup = seen.filter { $0.value > 1 }.count
+    return seen.filter { $0.value > 1 }.count
+  }
+  var body: some View {
+    let cells = s.stockCells()
+    let dup = dupCount
     let noWh = s.materials.filter { ($0["defaultWarehouseUuid"]?.s ?? "").isEmpty }.count
     let low = s.materials.filter { s.totalStock($0["uuid"]?.s ?? "", cells: cells) <= ($0["warnQty"]?.n ?? 0) }.count
     List {

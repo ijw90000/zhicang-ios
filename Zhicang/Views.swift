@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// 安卓版 11.93 配色：主色 #2563eb / 背景 #f6f7f9 / 文字 #1f2937 / 红 #dc2626 / 绿 #16a34a / 橙 #f59e0b
+// 安卓版 11.94 配色：主色 #2563eb / 背景 #f6f7f9 / 文字 #1f2937 / 红 #dc2626 / 绿 #16a34a / 橙 #f59e0b
 extension Color {
   static let dmBlue = Color(red: 37/255, green: 99/255, blue: 235/255)
   static let dmBg = Color(red: 246/255, green: 247/255, blue: 249/255)
@@ -42,7 +42,7 @@ func outlineBtn(_ t: String) -> some View {
     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.dmBlue.opacity(0.6)))
 }
 
-// 顶栏：蓝底「页面名 v11.93 账号（管理员） 退出 ⚙」
+// 顶栏：蓝底「页面名 v11.94 账号（管理员） 退出 ⚙」
 struct TopBar: View {
   @EnvironmentObject var s: Store
   var title: String
@@ -50,7 +50,7 @@ struct TopBar: View {
     HStack(spacing: 8) {
       Text(title).font(.system(size: 19, weight: .bold)).foregroundColor(.white).lineLimit(1)
       Spacer(minLength: 2)
-      Text("v11.93").font(.system(size: 12)).foregroundColor(.white.opacity(0.75))
+      Text("v11.94").font(.system(size: 12)).foregroundColor(.white.opacity(0.75))
       Text(s.user + (s.role == "admin" ? "（管理员）" : "")).font(.system(size: 12)).foregroundColor(.white).lineLimit(1)
       Button("退出") { s.logout() }.font(.system(size: 14)).foregroundColor(.white)
       NavigationLink(destination: SettingsView()) { Text("⚙️").font(.system(size: 17)) }
@@ -189,7 +189,7 @@ struct LoginView: View {
             Text("📞 18571090000　微信：nftscj").font(.system(size: 16)).foregroundColor(Color.dmText)
           }.padding(16).frame(maxWidth: .infinity)
             .background(Color(red: 247/255, green: 248/255, blue: 252/255)).padding(.top, 18)
-          Text("版本 11.93").foregroundColor(.secondary).font(.system(size: 14)).padding(.top, 26)
+          Text("版本 11.94").foregroundColor(.secondary).font(.system(size: 14)).padding(.top, 26)
           Spacer().frame(height: 30)
         }.padding(.horizontal, 30)
       }.background(Color.white).navigationBarHidden(true)
@@ -429,6 +429,7 @@ struct BizMenuView: View {
           navCard("💊", "药品领用", "领用登记 · 归还销账（领用扣库存）", MedicineView())
           navCard("📊", "仪表盘", "库存总值 · 预警 · 本月出入库", DashboardView())
           navCard("🧻", "生活用品看板", "领用频率 · 到期提醒 · 标准周期", LifeBoardView())
+          navCard("🤖", "AI库存预测", "还能用多久 · 补货清单 · 异常/呆滞预警", PredictHomeView())
           HStack { Text("🔍 查询与统计").font(.headline).foregroundColor(Color.dmText); Spacer() }
             .padding(.top, 6)
           navCard("📦", "物资查询", "按名称/编码/规格", QueryView(mode: "material"))
@@ -465,6 +466,7 @@ struct QueryView: View {
   }
   var body: some View {
     let cells = s.stockCells()
+    let grouped = predGroupedRecords(s)
     List {
       if mode == "recipient" || mode == "unit" || mode == "stats" {
         let key = mode == "unit" ? "recipientUnit" : "recipient"
@@ -508,6 +510,7 @@ struct QueryView: View {
                     mode == "warn" ? "预警值 \(fmtQ(warn))" : ""]
                 .filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.caption).foregroundColor(.secondary)
+              PredictSummaryLine(mat: m, grouped: grouped, cells: cells, link: false)
             }
           }.listRowBackground(mode == "warn" ? Color.dmRed.opacity(0.10) : Color(.systemBackground))
         }
@@ -759,6 +762,7 @@ struct MaterialsView: View {
   @AppStorage("dmShowSearch") var showSearch = false
   var body: some View {
     let cells = s.stockCells()
+    let grouped = predGroupedRecords(s)
     let list = s.materials.filter { m in
       if q.isEmpty { return true }
       let hay = [m["name"]?.s ?? "", m["spec"]?.s ?? "", m["code"]?.s ?? "", m["nameEn"]?.s ?? ""].joined(separator: " ")
@@ -801,7 +805,7 @@ struct MaterialsView: View {
               }
             }.dmCard()
             ForEach(Array(list.prefix(limit).enumerated()), id: \.offset) { _, m in
-              materialCard(m, cells: cells)
+              materialCard(m, cells: cells, grouped: grouped)
             }
             if list.count > limit {
               Button("显示更多（已显示 \(limit) / \(list.count)）") { limit += 100 }
@@ -872,7 +876,7 @@ struct MaterialsView: View {
     let r = w["remark"]?.s ?? ""
     return r.isEmpty ? (w["description"]?.s ?? "") : r
   }
-  func materialCard(_ m: Row, cells: [String:[String:Double]]) -> some View {
+  func materialCard(_ m: Row, cells: [String:[String:Double]], grouped: [String:[Row]]) -> some View {
     let total = s.totalStock(m["uuid"]?.s ?? "", cells: cells)
     let price = m["price"]?.n ?? m["unitPrice"]?.n ?? 0
     return VStack(alignment: .leading, spacing: 6) {
@@ -896,6 +900,7 @@ struct MaterialsView: View {
       if !(m["location"]?.s ?? "").isEmpty {
         Text("位置：\(m["location"]?.s ?? "")").font(.system(size: 14)).foregroundColor(.secondary)
       }
+      PredictSummaryLine(mat: m, grouped: grouped, cells: cells)
       HStack(spacing: 12) {
         NavigationLink(destination: BizFormView("OUT", presetMat: m)) {
           Text("办理").foregroundColor(Color.dmBlue)
@@ -1184,7 +1189,7 @@ struct SettingsView: View {
             NavigationLink(destination: DataMgmtView()) {
               outlineBtn("🗂️ 数据管理（导出 / 导入 / 备份还原）›")
             }
-            Button { note = "当前版本 11.93，与安卓版一致；iOS 新包由管理员发布后安装" } label: {
+            Button { note = "当前版本 11.94，与安卓版一致；iOS 新包由管理员发布后安装" } label: {
               outlineBtn("🔄 检查新版本")
             }
             NavigationLink(destination: MailBackupView()) { outlineBtn("✉️ 邮件备份设置") }
@@ -1360,7 +1365,7 @@ struct IntakeGuideView: View {
 struct AboutView: View {
   var body: some View {
     List {
-      Section("大明智仓管家 v11.93") {
+      Section("大明智仓管家 v11.94") {
         Text("物资档案、仓库档案、出入库点验、调拨、废旧处理、工具借还、药品领用、库存盘点、台账查询与多端云同步，与安卓版同一云端数据。")
           .font(.system(size: 14))
       }
@@ -1792,7 +1797,7 @@ extension Store {
   func exportJSON() -> String {
     var c: [String:JSONValue] = [:]
     for k in colls { c[k] = .arr((collections[k] ?? []).map { .obj($0) }) }
-    let j: JSONValue = .obj(["app": .str("大明智仓管家"), "version": .str("11.93"),
+    let j: JSONValue = .obj(["app": .str("大明智仓管家"), "version": .str("11.94"),
                              "exportedAt": .num(Date().timeIntervalSince1970 * 1000),
                              "collections": .obj(c)])
     if let d = try? JSONEncoder().encode(j), let t = String(data: d, encoding: .utf8) { return t }
@@ -1858,6 +1863,11 @@ struct MaterialDetail: View {
               .font(.caption).foregroundColor(.secondary)
           }
         }
+      }
+      Section("🤖 AI库存预测") {
+        PredictSummaryLine(mat: m, grouped: predGroupedRecords(s),
+                           cells: [m["uuid"]?.s ?? "": cells])
+        NavigationLink("查看预测详情（趋势/保质期/换算）") { PredictDetailView(mat: m) }
       }
       Section("档案维护") {
         NavigationLink("✏️ 编辑物资") { MaterialEditView(mat: m) }
@@ -2632,3 +2642,739 @@ struct DashboardView: View {
   }
 }
 
+// ---------- AI库存预测（确定性计算，与安卓/网页 predict-core 同口径；数字来自台账，模板只解释） ----------
+// 口径：只算 type=OUT 普通消耗；调拨/报废/盘点/工具/药品领用单列不混入。
+// 规格：台账与库存按物资档案 materialUuid 记（无规格级库存），同名多规格是多条档案，分别列、分别算，不盲目相加；
+//       specs 子规格行在详情单列展示，不拆分库存冒充规格级预测。
+struct PredWindow {
+  var days: Double = 0
+  var qty: Double = 0
+  var count: Int = 0
+  var daily: Double { days > 0 ? qty / days : 0 }
+  var weekly: Double { daily * 7 }
+}
+struct Prediction: Identifiable {
+  var id: String { mat["uuid"]?.s ?? "" }
+  var mat: Row = [:]
+  var stock: Double = 0
+  var unit: String = ""
+  var leadDays: Double = 7
+  var w7 = PredWindow()
+  var w30 = PredWindow()
+  var w90 = PredWindow()
+  var wAll = PredWindow()
+  var outCount: Int = 0
+  var firstTs: Double = 0
+  var lastTs: Double = 0
+  var spanDays: Double = 0
+  var anomalies: [(Double, Double)] = []
+  var sideScrap: Double = 0
+  var sideTransfer: Double = 0
+  var sideToolOut: Double = 0
+  var sideMedicine: Double = 0
+  var sideStocktake: Int = 0
+  var expiryTs: Double = 0
+  var expiryFromLocal: Bool = false
+  var stockByWh: [String:Double] = [:]
+  var status: String = "no-data"
+  var confidence: String = "low"
+  var rate: Double = 0
+  var daysLeft: Double? = nil
+  var runoutTs: Double? = nil
+  var reorderTs: Double? = nil
+  var reason: String = ""
+  var anomalyWarn: Bool = false
+  var stale180: Bool = false
+  var needReorder: Bool = false
+  var expiryDaysLeft: Double? = nil
+  var expiryFirst: Bool? = nil
+  var summary: String = ""
+  var name: String { mat["name"]?.s ?? "" }
+  var spec: String { mat["spec"]?.s ?? "" }
+  var statusColor: Color {
+    switch status {
+    case "empty", "critical": return Color.dmRed
+    case "warn": return Color.dmOrange
+    case "ok": return Color.dmGreen
+    default: return .secondary
+    }
+  }
+  var statusText: String {
+    switch status {
+    case "empty": return "已用完"
+    case "critical": return "7天内用完"
+    case "warn": return "30天内用完"
+    case "ok": return "库存充足"
+    case "stale": return "长期呆滞"
+    case "insufficient": return "样本太少"
+    default: return "无出库记录"
+    }
+  }
+  var confidenceText: String {
+    confidence == "high" ? "高" : (confidence == "medium" ? "中" : "低")
+  }
+}
+func predIsMedicine(_ r: Row) -> Bool {
+  let t = (r["reason"]?.s ?? "") + " " + (r["note"]?.s ?? "")
+  return t.contains("药品领用") || t.contains("药品归还")
+}
+func predMedian(_ arr: [Double]) -> Double {
+  if arr.isEmpty { return 0 }
+  let s = arr.sorted()
+  let m = s.count / 2
+  return s.count % 2 == 1 ? s[m] : (s[m - 1] + s[m]) / 2
+}
+func predWindow(_ outs: [Row], _ now: Double, _ days: Double) -> PredWindow {
+  var w = PredWindow(days: days)
+  let from = now - days * 86400000
+  for r in outs {
+    let ts = r["ts"]?.n ?? 0
+    if ts > from && ts <= now { w.qty += r["qty"]?.n ?? 0; w.count += 1 }
+  }
+  return w
+}
+func predWeightedRate(_ w7: PredWindow, _ w30: PredWindow, _ w90: PredWindow) -> Double {
+  if w30.count >= 3 { return 0.6 * w30.daily + 0.25 * w7.daily + 0.15 * w90.daily }
+  if w90.count >= 3 { return 0.7 * w90.daily + 0.3 * w30.daily }
+  return w90.daily
+}
+func predParseExpiry(_ m: Row) -> Double {
+  for k in ["expiryDate", "expireDate", "expiry", "validUntil", "expirationDate"] {
+    guard let v = m[k] else { continue }
+    if case .num(let n) = v, n > 0 { return n < 1e12 ? n * 1000 : n }
+    let t = v.s.trimmingCharacters(in: .whitespaces)
+    if t.isEmpty { continue }
+    for fmt in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd", "yyyy/MM/dd"] {
+      let f = DateFormatter(); f.dateFormat = fmt
+      if let d = f.date(from: t) { return d.timeIntervalSince1970 * 1000 }
+    }
+    if let n = Double(t), n > 0 { return n < 1e12 ? n * 1000 : n }
+  }
+  return 0
+}
+func predDateStr(_ ms: Double) -> String {
+  guard ms > 0 else { return "" }
+  let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+  return f.string(from: Date(timeIntervalSince1970: ms / 1000))
+}
+func predFmt(_ v: Double) -> String {
+  guard v.isFinite else { return "0" }
+  return fmtQ((v * 100).rounded() / 100)
+}
+// matRecords：该物资的全部台账（调用方按 materialUuid 预分组）；now/leadDays 单位：毫秒/天
+func predictMaterial(_ mat: Row, stockTotal: Double, matRecords: [Row],
+                     now: Double, leadDays: Double, excludeAnomaly: Bool,
+                     stockByWh: [String:Double]) -> Prediction {
+  var p = Prediction()
+  p.mat = mat
+  p.stock = max(0, stockTotal)
+  p.unit = mat["unit"]?.s ?? ""
+  p.leadDays = max(0, leadDays)
+  p.stockByWh = stockByWh
+  let outsAll = matRecords.filter {
+    ($0["type"]?.s ?? "") == "OUT" && ($0["qty"]?.n ?? 0) > 0 && !predIsMedicine($0)
+  }.sorted { ($0["ts"]?.n ?? 0) < ($1["ts"]?.n ?? 0) }
+  let outs90 = outsAll.filter {
+    let ts = $0["ts"]?.n ?? 0
+    return ts > now - 90 * 86400000 && ts <= now
+  }
+  let med = predMedian(outs90.map { $0["qty"]?.n ?? 0 })
+  let total90 = outs90.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }
+  var anomalyRows: [Row] = []
+  if outs90.count >= 5 && med > 0 {
+    anomalyRows = outs90.filter {
+      let q = $0["qty"]?.n ?? 0
+      return q >= 4 * med && q >= 0.3 * total90
+    }
+  }
+  p.anomalies = anomalyRows.map { ($0["ts"]?.n ?? 0, $0["qty"]?.n ?? 0) }
+  let anomalyIds = Set(anomalyRows.map { ($0["uuid"]?.s ?? "") + "|" + fmtQ($0["ts"]?.n ?? 0) + "|" + fmtQ($0["qty"]?.n ?? 0) })
+  let outs = excludeAnomaly
+    ? outsAll.filter { !anomalyIds.contains(($0["uuid"]?.s ?? "") + "|" + fmtQ($0["ts"]?.n ?? 0) + "|" + fmtQ($0["qty"]?.n ?? 0)) }
+    : outsAll
+  p.w7 = predWindow(outs, now, 7)
+  p.w30 = predWindow(outs, now, 30)
+  p.w90 = predWindow(outs, now, 90)
+  let totalQty = outs.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }
+  p.outCount = outs.count
+  p.firstTs = outs.first?["ts"]?.n ?? 0
+  p.lastTs = outs.last?["ts"]?.n ?? 0
+  p.spanDays = p.firstTs > 0 ? max(1, (now - p.firstTs) / 86400000) : 0
+  p.wAll = PredWindow(days: p.spanDays.rounded(), qty: totalQty, count: outs.count)
+  for r in matRecords {
+    let q = r["qty"]?.n ?? 0
+    switch r["type"]?.s ?? "" {
+    case "SCRAP": p.sideScrap += q
+    case "TRANSFER": p.sideTransfer += q
+    case "TOOL_OUT": p.sideToolOut += q
+    case "STOCKTAKE", "TAKE": p.sideStocktake += 1
+    case "OUT": if predIsMedicine(r) { p.sideMedicine += q }
+    default: break
+    }
+  }
+  p.expiryTs = predParseExpiry(mat)
+  if p.expiryTs <= 0 {
+    let local = UserDefaults.standard.double(forKey: "predExpiry_" + (mat["uuid"]?.s ?? ""))
+    if local > 0 { p.expiryTs = local; p.expiryFromLocal = true }
+  }
+  if p.stock <= 0 {
+    p.status = "empty"; p.daysLeft = 0; p.runoutTs = now; p.reorderTs = now
+    p.confidence = "high"; p.rate = predWeightedRate(p.w7, p.w30, p.w90)
+    p.reason = "当前库存为0，已用完"
+  } else if outs.isEmpty {
+    p.status = "no-data"; p.confidence = "low"; p.rate = 0
+    p.reason = "无出库/领用记录，无法可靠预测"
+  } else if outs.count < 3 {
+    p.status = "insufficient"; p.confidence = "low"
+    p.rate = predWeightedRate(p.w7, p.w30, p.w90)
+    p.reason = "出库记录仅\(outs.count)笔，样本太少，无法可靠预测"
+  } else {
+    let rate = predWeightedRate(p.w7, p.w30, p.w90)
+    if !(rate > 0) {
+      p.status = "stale"; p.confidence = "low"; p.rate = 0
+      p.reason = "近90天无消耗，上次出库已久，长期呆滞，无法按近期速度预测"
+    } else {
+      p.rate = rate
+      p.daysLeft = p.stock / rate
+      p.runoutTs = now + (p.daysLeft ?? 0) * 86400000
+      p.reorderTs = (p.runoutTs ?? now) - p.leadDays * 86400000
+      p.status = (p.daysLeft ?? 999) <= 7 ? "critical" : ((p.daysLeft ?? 999) <= 30 ? "warn" : "ok")
+      let lastAgeDays = (now - p.lastTs) / 86400000
+      if p.w30.count >= 8 && p.spanDays >= 21 && lastAgeDays <= 14 { p.confidence = "high" }
+      else if p.w90.count >= 4 && lastAgeDays <= 45 { p.confidence = "medium" }
+      else { p.confidence = "low" }
+    }
+  }
+  p.anomalyWarn = p.w7.count >= 3 && p.w90.count >= 8 && p.w90.daily > 0 && p.w7.daily >= 2 * p.w90.daily
+  p.stale180 = ((p.daysLeft ?? 0) > 180 && p.daysLeft != nil) || p.status == "stale"
+    || (p.status == "no-data" && p.stock > 0)
+  p.needReorder = (p.daysLeft != nil && (p.daysLeft ?? 999) <= p.leadDays) || p.status == "empty"
+  if p.expiryTs > 0 {
+    p.expiryDaysLeft = (p.expiryTs - now) / 86400000
+    if let run = p.runoutTs { p.expiryFirst = p.expiryTs < run }
+  }
+  p.summary = predSummary(p, now: now)
+  return p
+}
+func predSummary(_ p: Prediction, now: Double) -> String {
+  let name = p.name + (p.spec.isEmpty ? "" : "（" + p.spec + "）")
+  if p.status == "empty" { return name + "现存0" + p.unit + "，已用完，请立即补货。" }
+  if p.status == "no-data" || p.status == "insufficient" || p.status == "stale" {
+    return name + "现存" + predFmt(p.stock) + p.unit + "，" + p.reason + "。"
+  }
+  var s = name + "现存" + predFmt(p.stock) + p.unit + "，按近期加权日均" + predFmt(p.rate) + p.unit
+    + "（近30天日均" + predFmt(p.w30.daily) + p.unit + "），预计坚持到" + predDateStr(p.runoutTs ?? now)
+    + "，约\(Int((p.daysLeft ?? 0).rounded(.down)))天；建议" + predDateStr(max(p.reorderTs ?? now, now))
+    + "前补货（提前量\(fmtQ(p.leadDays))天），置信度" + p.confidenceText + "。"
+  if !p.anomalies.isEmpty {
+    s += "含\(p.anomalies.count)笔一次性大额领用，可能拉高消耗速度，可切换不含异常查看。"
+  }
+  if p.anomalyWarn { s += "近7天消耗明显高于历史日均，请留意浪费、重复领用或工程量变化。" }
+  if p.expiryTs > 0 {
+    s += (p.expiryFirst == true)
+      ? "保质期先到期（" + predDateStr(p.expiryTs) + "），请先用临期批次。"
+      : "预计先用完后到期（保质期至" + predDateStr(p.expiryTs) + "）。"
+  }
+  return s
+}
+func predSearchMatch(_ m: Row, _ q: String) -> Bool {
+  let t = q.trimmingCharacters(in: .whitespaces).lowercased()
+  if t.isEmpty { return true }
+  for k in ["name", "spec", "category", "code", "nameEn", "brand"] {
+    if (m[k]?.s ?? "").lowercased().contains(t) { return true }
+  }
+  return false
+}
+func predGroupedRecords(_ s: Store) -> [String:[Row]] {
+  var map: [String:[Row]] = [:]
+  for r in s.records { map[r["materialUuid"]?.s ?? "", default: []].append(r) }
+  return map
+}
+func predAll(_ s: Store, leadDays: Double, excludeAnomaly: Bool) -> [Prediction] {
+  let cells = s.stockCells()
+  let grouped = predGroupedRecords(s)
+  let now = Date().timeIntervalSince1970 * 1000
+  return s.materials.map { m in
+    let uuid = m["uuid"]?.s ?? ""
+    return predictMaterial(m, stockTotal: s.totalStock(uuid, cells: cells),
+                           matRecords: grouped[uuid] ?? [], now: now,
+                           leadDays: leadDays, excludeAnomaly: excludeAnomaly,
+                           stockByWh: cells[uuid] ?? [:])
+  }
+}
+func predSortKey(_ p: Prediction) -> (Int, Double) {
+  switch p.status {
+  case "empty": return (0, 0)
+  case "critical": return (1, p.daysLeft ?? 999)
+  case "warn": return (2, p.daysLeft ?? 999)
+  case "ok": return (3, p.daysLeft ?? 999)
+  case "insufficient": return (4, 0)
+  case "stale": return (5, 0)
+  default: return (6, 0)
+  }
+}
+struct PredReplenishItem: Identifiable {
+  var id: String { name + "|" + spec + "|" + unit }
+  var name = ""
+  var spec = ""
+  var unit = ""
+  var stock: Double = 0
+  var rate: Double = 0
+  var daysLeft: Double? = nil
+  var runoutTs: Double? = nil
+  var suggestQty: Double = 0
+  var price: Double = 0
+  var budget: Double = 0
+}
+struct PredReplenishGroup: Identifiable {
+  var id: String { supplier }
+  var supplier = ""
+  var items: [PredReplenishItem] = []
+  var budget: Double = 0
+}
+func predReplenishList(_ preds: [Prediction], coverDays: Double) -> [PredReplenishGroup] {
+  var groups: [String:[PredReplenishItem]] = [:]
+  for p in preds where p.needReorder && p.rate > 0 {
+    let supplier = (p.mat["supplier"]?.s ?? "").isEmpty ? "未填供应商" : (p.mat["supplier"]?.s ?? "")
+    let suggest = max(0, (p.rate * coverDays - p.stock).rounded(.up))
+    if suggest <= 0 && p.status != "empty" { continue }
+    let price = p.mat["price"]?.n ?? p.mat["unitPrice"]?.n ?? 0
+    var item = PredReplenishItem()
+    item.name = p.name; item.spec = p.spec; item.unit = p.unit
+    item.stock = p.stock; item.rate = p.rate; item.daysLeft = p.daysLeft
+    item.runoutTs = p.runoutTs; item.suggestQty = suggest
+    item.price = price; item.budget = suggest * price
+    groups[supplier, default: []].append(item)
+  }
+  return groups.keys.sorted().map { supplier in
+    let items = (groups[supplier] ?? []).sorted { ($0.daysLeft ?? 0) < ($1.daysLeft ?? 0) }
+    return PredReplenishGroup(supplier: supplier, items: items,
+                              budget: items.reduce(0.0) { $0 + $1.budget })
+  }
+}
+func predTrendPoints(_ p: Prediction, matRecords: [Row], now: Double) -> [(Double, Double, Bool)] {
+  var pts: [(Double, Double, Bool)] = []
+  var w = 12
+  while w >= 0 {
+    let t = now - Double(w) * 7 * 86400000
+    var netAfter: Double = 0
+    for r in matRecords {
+      let ts = r["ts"]?.n ?? 0
+      if ts <= t || ts > now { continue }
+      switch r["type"]?.s ?? "" {
+      case "IN", "OPENING", "TOOL_IN": netAfter += r["qty"]?.n ?? 0
+      case "OUT", "SCRAP", "TOOL_OUT": netAfter -= r["qty"]?.n ?? 0
+      default: break
+      }
+    }
+    pts.append((t, max(0, p.stock - netAfter), false))
+    w -= 1
+  }
+  if let run = p.runoutTs, p.rate > 0, run > now {
+    pts.append((run, 0, true))
+  }
+  return pts
+}
+
+// 预测摘要行（搜索结果/物资卡直接带，点进详情）
+struct PredictSummaryLine: View {
+  @EnvironmentObject var s: Store
+  var mat: Row
+  var grouped: [String:[Row]]
+  var cells: [String:[String:Double]]
+  var link: Bool = true
+  @AppStorage("predLeadDays") var leadDays = 7
+  @AppStorage("predExcludeAnomaly") var excludeAnomaly = false
+  var body: some View {
+    let uuid = mat["uuid"]?.s ?? ""
+    let p = predictMaterial(mat, stockTotal: s.totalStock(uuid, cells: cells),
+                            matRecords: grouped[uuid] ?? [],
+                            now: Date().timeIntervalSince1970 * 1000,
+                            leadDays: Double(leadDays), excludeAnomaly: excludeAnomaly,
+                            stockByWh: cells[uuid] ?? [:])
+    if link {
+      NavigationLink(destination: PredictDetailView(mat: mat)) { line(p) }
+    } else {
+      line(p)
+    }
+  }
+  func line(_ p: Prediction) -> some View {
+    HStack(alignment: .top, spacing: 6) {
+      Text("🤖").font(.system(size: 13))
+      Text(p.summary).font(.system(size: 13)).foregroundColor(p.statusColor)
+        .multilineTextAlignment(.leading)
+      Spacer(minLength: 0)
+      if link { Text("›").foregroundColor(.secondary) }
+    }
+  }
+}
+struct PredictCard: View {
+  var p: Prediction
+  var body: some View {
+    NavigationLink(destination: PredictDetailView(mat: p.mat)) {
+      VStack(alignment: .leading, spacing: 5) {
+        HStack {
+          Text(p.name).font(.headline).foregroundColor(Color.dmText)
+          if !p.spec.isEmpty {
+            Text(p.spec).font(.caption).foregroundColor(.secondary)
+          }
+          Spacer()
+          Text(p.statusText).font(.system(size: 13, weight: .semibold))
+            .foregroundColor(.white).padding(.horizontal, 10).padding(.vertical, 3)
+            .background(p.statusColor).cornerRadius(10)
+        }
+        Text(p.summary).font(.system(size: 14)).foregroundColor(Color.dmText)
+          .multilineTextAlignment(.leading)
+        HStack(spacing: 12) {
+          Text("现存 " + predFmt(p.stock) + p.unit)
+          if p.rate > 0 { Text("日均 " + predFmt(p.rate) + p.unit) }
+          if let d = p.daysLeft, p.status != "empty" { Text("约\(Int(d.rounded(.down)))天") }
+          Text("置信度" + p.confidenceText)
+          if p.anomalyWarn { Text("⚠ 异常消耗").foregroundColor(Color.dmRed) }
+        }.font(.caption).foregroundColor(.secondary)
+      }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+struct PredictTrendChart: View {
+  var points: [(Double, Double, Bool)]
+  var unit: String
+  var body: some View {
+    let maxStock = max(1, points.map { $0.1 }.max() ?? 1)
+    let minTs = points.first?.0 ?? 0
+    let maxTs = max(points.last?.0 ?? 1, minTs + 1)
+    VStack(alignment: .leading, spacing: 4) {
+      GeometryReader { geo in
+        let w = geo.size.width
+        let h = geo.size.height
+        ZStack {
+          Path { path in
+            var started = false
+            for pt in points where !pt.2 {
+              let x = w * CGFloat((pt.0 - minTs) / (maxTs - minTs))
+              let y = h - h * CGFloat(pt.1 / maxStock)
+              if started { path.addLine(to: CGPoint(x: x, y: y)) }
+              else { path.move(to: CGPoint(x: x, y: y)); started = true }
+            }
+          }.stroke(Color.dmBlue, lineWidth: 2)
+          Path { path in
+            let hist = points.filter { !$0.2 }
+            if let last = hist.last, let fc = points.last, fc.2 {
+              path.move(to: CGPoint(x: w * CGFloat((last.0 - minTs) / (maxTs - minTs)),
+                                    y: h - h * CGFloat(last.1 / maxStock)))
+              path.addLine(to: CGPoint(x: w * CGFloat((fc.0 - minTs) / (maxTs - minTs)),
+                                       y: h - h * CGFloat(fc.1 / maxStock)))
+            }
+          }.stroke(Color.dmOrange, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+        }
+      }.frame(height: 120)
+      HStack {
+        Text(predDateStr(minTs))
+        Spacer()
+        Text("最高 " + predFmt(maxStock) + unit)
+        Spacer()
+        Text(predDateStr(maxTs) + ((points.last?.2 ?? false) ? " 用完" : ""))
+      }.font(.caption2).foregroundColor(.secondary)
+      Text("蓝线：近90天库存（由当前库存按台账反推）；橙虚线：按加权日均预测延伸到用完点。")
+        .font(.caption2).foregroundColor(.secondary)
+    }
+  }
+}
+struct PredictDetailView: View {
+  @EnvironmentObject var s: Store
+  var mat: Row
+  @AppStorage("predLeadDays") var leadDays = 7
+  @AppStorage("predExcludeAnomaly") var excludeAnomaly = false
+  @State var expiryDate = Date()
+  @State var convUnit = ""
+  @State var convFactor = ""
+  @State var localMsg = ""
+  var m: Row { s.materials.first { $0["uuid"]?.s == mat["uuid"]?.s } ?? mat }
+  var body: some View {
+    let cells = s.stockCells()
+    let uuid = m["uuid"]?.s ?? ""
+    let grouped = predGroupedRecords(s)
+    let now = Date().timeIntervalSince1970 * 1000
+    let p = predictMaterial(m, stockTotal: s.totalStock(uuid, cells: cells),
+                            matRecords: grouped[uuid] ?? [], now: now,
+                            leadDays: Double(leadDays), excludeAnomaly: excludeAnomaly,
+                            stockByWh: cells[uuid] ?? [:])
+    let specs = (s.collections["specs"] ?? []).filter { $0["materialUuid"]?.s == uuid }
+    List {
+      Section("🤖 AI库存预测") {
+        Text(p.summary).font(.system(size: 15)).foregroundColor(p.statusColor)
+        row("状态", p.statusText)
+        row("现存", predFmt(p.stock) + p.unit)
+        if p.rate > 0 { row("加权日均", predFmt(p.rate) + p.unit + "/天") }
+        if let d = p.daysLeft, p.status != "empty" {
+          row("预计还能用", "约\(Int(d.rounded(.down)))天")
+        }
+        if let run = p.runoutTs, p.status != "no-data", p.status != "insufficient", p.status != "stale" {
+          row("预计用完日期", predDateStr(run))
+        }
+        if let re = p.reorderTs, p.status != "no-data", p.status != "insufficient", p.status != "stale" {
+          row("建议补货日期", predDateStr(max(re, now)) + " 前（提前量\(leadDays)天）")
+        }
+        row("置信度", p.confidenceText + "（出库\(p.outCount)笔，近30天\(p.w30.count)笔，近90天\(p.w90.count)笔"
+          + (p.lastTs > 0 ? "，上次出库 " + predDateStr(p.lastTs) : "") + "）")
+        if p.anomalyWarn {
+          Text("⚠ 异常消耗预警：近7天日均 " + predFmt(p.w7.daily) + p.unit
+            + "，已达近90天日均 " + predFmt(p.w90.daily) + p.unit + " 的2倍以上，请留意浪费、重复领用或工程量变化。")
+            .font(.footnote).foregroundColor(Color.dmRed)
+        }
+        if !p.anomalies.isEmpty {
+          Text("一次性大额领用 \(p.anomalies.count) 笔："
+            + p.anomalies.map { predDateStr($0.0) + " " + predFmt($0.1) + p.unit }.joined(separator: "；")
+            + "。当前" + (excludeAnomaly ? "已排除" : "已计入") + "消耗速度。")
+            .font(.footnote).foregroundColor(.secondary)
+          Toggle("预测时不含异常大额", isOn: $excludeAnomaly)
+        }
+        Stepper("补货提前量：\(leadDays) 天", value: $leadDays, in: 0...90)
+      }
+      Section("消耗速度（只算普通出库）") {
+        windowRow("近7天", p.w7, p.unit)
+        windowRow("近30天", p.w30, p.unit)
+        windowRow("近90天", p.w90, p.unit)
+        windowRow("全部（\(fmtQ(p.wAll.days))天）", p.wAll, p.unit)
+        Text("加权日均口径：近30天笔数≥3 时 0.6×30天日均＋0.25×7天＋0.15×90天；否则近90天笔数≥3 时 0.7×90天＋0.3×30天。")
+          .font(.caption2).foregroundColor(.secondary)
+      }
+      Section("单列（不混入消耗）") {
+        row("报废", predFmt(p.sideScrap) + p.unit)
+        row("调拨", predFmt(p.sideTransfer) + p.unit)
+        row("工具借出", predFmt(p.sideToolOut) + p.unit)
+        row("药品领用", predFmt(p.sideMedicine) + p.unit)
+        row("盘点", "\(p.sideStocktake) 次")
+      }
+      Section("分仓库存") {
+        let whs = p.stockByWh.filter { $0.value != 0 }
+          .sorted { s.whName($0.key) < s.whName($1.key) }
+        if whs.isEmpty { Text("各仓均为0").foregroundColor(.secondary) }
+        ForEach(whs, id: \.key) { k, v in
+          row(s.whName(k).isEmpty ? "未分仓" : s.whName(k), predFmt(v) + p.unit)
+        }
+      }
+      Section("趋势（近90天＋预测）") {
+        PredictTrendChart(points: predTrendPoints(p, matRecords: grouped[uuid] ?? [], now: now),
+                          unit: p.unit)
+      }
+      if specs.count > 1 {
+        Section("规格子行（\(specs.count)）") {
+          ForEach(Array(specs.enumerated()), id: \.offset) { _, sp in
+            HStack {
+              Text(sp["spec"]?.s ?? sp["name"]?.s ?? "")
+              Spacer()
+              Text((sp["unit"]?.s ?? "") + " · ¥" + predFmt(sp["price"]?.n ?? sp["unitPrice"]?.n ?? 0))
+                .foregroundColor(.secondary)
+            }
+          }
+          Text("台账与库存按物资档案记录、无规格级库存，上方预测按本档案整体计算；同名其他规格档案在搜索里分别列、分别算，不合并相加。")
+            .font(.caption2).foregroundColor(.secondary)
+        }
+      }
+      Section("保质期") {
+        if p.expiryTs > 0 {
+          row("到期日期", predDateStr(p.expiryTs) + (p.expiryFromLocal ? "（本机设置）" : ""))
+          if let dl = p.expiryDaysLeft {
+            row("距到期", dl < 0 ? "已过期\(Int((-dl).rounded(.down)))天" : "约\(Int(dl.rounded(.down)))天")
+          }
+          if let first = p.expiryFirst {
+            Text(first ? "保质期先到期，请先用临期批次。" : "预计先用完后到期。")
+              .foregroundColor(first ? Color.dmRed : Color.dmGreen)
+          }
+          if p.expiryFromLocal {
+            Button("清除本机保质期设置", role: .destructive) {
+              UserDefaults.standard.removeObject(forKey: "predExpiry_" + uuid)
+              localMsg = "已清除"
+            }
+          }
+        } else {
+          Text("档案无保质期字段，可在本机设置（只存本机，不改同步数据）。")
+            .font(.footnote).foregroundColor(.secondary)
+          DatePicker("到期日期", selection: $expiryDate, displayedComponents: .date)
+          Button("保存保质期（本机）") {
+            UserDefaults.standard.set(expiryDate.timeIntervalSince1970 * 1000,
+                                      forKey: "predExpiry_" + uuid)
+            localMsg = "已保存到本机"
+          }
+        }
+        if !localMsg.isEmpty { Text(localMsg).font(.footnote).foregroundColor(Color.dmBlue) }
+      }
+      Section("单位换算（本机设置）") {
+        let savedUnit = UserDefaults.standard.string(forKey: "predConvUnit_" + uuid) ?? ""
+        let savedFactor = UserDefaults.standard.double(forKey: "predConvFactor_" + uuid)
+        if !savedUnit.isEmpty && savedFactor > 0 {
+          row("折算现存", predFmt(p.stock * savedFactor) + savedUnit
+            + "（1" + p.unit + "＝" + predFmt(savedFactor) + savedUnit + "）")
+          if p.rate > 0 {
+            row("折算日均", predFmt(p.rate * savedFactor) + savedUnit + "/天")
+          }
+          Button("清除换算设置", role: .destructive) {
+            UserDefaults.standard.removeObject(forKey: "predConvUnit_" + uuid)
+            UserDefaults.standard.removeObject(forKey: "predConvFactor_" + uuid)
+            localMsg = "已清除换算"
+          }
+        }
+        HStack {
+          TextField("换算单位（如：卷）", text: $convUnit)
+          TextField("系数", text: $convFactor).keyboardType(.decimalPad).frame(width: 90)
+        }
+        Button("保存换算（本机）") {
+          let f = Double(convFactor) ?? 0
+          let u = convUnit.trimmingCharacters(in: .whitespaces)
+          if f > 0 && !u.isEmpty {
+            UserDefaults.standard.set(u, forKey: "predConvUnit_" + uuid)
+            UserDefaults.standard.set(f, forKey: "predConvFactor_" + uuid)
+            localMsg = "已保存换算到本机"
+          } else {
+            localMsg = "请填换算单位和大于0的系数"
+          }
+        }
+        Text("换算只影响本机显示折算，不改变库存与预测天数。")
+          .font(.caption2).foregroundColor(.secondary)
+      }
+    }.navigationTitle("AI库存预测")
+  }
+  func row(_ k: String, _ v: String) -> some View {
+    HStack(alignment: .top) {
+      Text(k).foregroundColor(.secondary)
+      Spacer()
+      Text(v).multilineTextAlignment(.trailing)
+    }
+  }
+  func windowRow(_ label: String, _ w: PredWindow, _ unit: String) -> some View {
+    HStack {
+      Text(label).foregroundColor(.secondary)
+      Spacer()
+      Text("\(w.count)笔 · 共" + predFmt(w.qty) + unit + " · 日均" + predFmt(w.daily)
+        + " · 周均" + predFmt(w.weekly)).font(.system(size: 13))
+    }
+  }
+}
+struct PredictHomeView: View {
+  @EnvironmentObject var s: Store
+  @State var q = ""
+  @AppStorage("predLeadDays") var leadDays = 7
+  @AppStorage("predExcludeAnomaly") var excludeAnomaly = false
+  @State var coverDays = 30
+  @State var shareURL: URL? = nil
+  @State var msg = ""
+  var body: some View {
+    let preds = predAll(s, leadDays: Double(leadDays), excludeAnomaly: excludeAnomaly)
+    let shown = preds.filter { predSearchMatch($0.mat, q) }
+      .sorted {
+        let a = predSortKey($0), b = predSortKey($1)
+        if a.0 != b.0 { return a.0 < b.0 }
+        if a.1 != b.1 { return a.1 < b.1 }
+        return $0.name < $1.name
+      }
+    let replenish = predReplenishList(preds, coverDays: Double(coverDays))
+    let warnList = preds.filter { $0.anomalyWarn }
+      .sorted { $0.w7.daily > $1.w7.daily }
+    let staleList = preds.filter { $0.stale180 && $0.stock > 0 }
+      .sorted { $0.stock * ($0.mat["price"]?.n ?? $0.mat["unitPrice"]?.n ?? 0)
+        > $1.stock * ($1.mat["price"]?.n ?? $1.mat["unitPrice"]?.n ?? 0) }
+    List {
+      Section("设置") {
+        Stepper("补货提前量：\(leadDays) 天（进入提前量自动进补货清单）",
+                value: $leadDays, in: 0...90)
+        Toggle("预测时不含异常大额", isOn: $excludeAnomaly)
+        Picker("补货覆盖天数", selection: $coverDays) {
+          Text("覆盖30天").tag(30)
+          Text("覆盖60天").tag(60)
+        }
+        Text("口径：只算普通出库消耗；调拨/报废/盘点/工具/药品领用单列。样本不足如实说无法可靠预测，不编日期。")
+          .font(.caption2).foregroundColor(.secondary)
+      }
+      Section(q.isEmpty ? "全部物资预测（\(shown.count)，紧急在前）" : "搜索结果（\(shown.count)）") {
+        if shown.isEmpty {
+          Text("暂无符合条件的物资").foregroundColor(.secondary)
+        }
+        ForEach(Array(shown.prefix(200))) { p in PredictCard(p: p) }
+        if shown.count > 200 {
+          Text("仅显示前200项，共\(shown.count)项，请搜索缩小范围")
+            .font(.caption).foregroundColor(.secondary)
+        }
+      }
+      Section("🧾 一键补货清单（进入提前量 \(leadDays) 天）") {
+        if replenish.isEmpty {
+          Text("暂无进入提前量的物资").foregroundColor(.secondary)
+        }
+        ForEach(replenish) { g in
+          VStack(alignment: .leading, spacing: 4) {
+            HStack {
+              Text(g.supplier).font(.headline)
+              Spacer()
+              Text("预算 ¥" + predFmt(g.budget)).foregroundColor(Color.dmBlue)
+            }
+            ForEach(g.items) { it in
+              Text(it.name + (it.spec.isEmpty ? "" : "（" + it.spec + "）")
+                + " 现存" + predFmt(it.stock) + it.unit
+                + " · 日均" + predFmt(it.rate)
+                + " · 建议补 " + predFmt(it.suggestQty) + it.unit
+                + (it.price > 0 ? " · ¥" + predFmt(it.budget) : " · 单价未填"))
+                .font(.system(size: 13))
+            }
+          }
+        }
+        if !replenish.isEmpty {
+          let totalBudget = replenish.reduce(0.0) { $0 + $1.budget }
+          HStack {
+            Text("合计预算（按历史单价估）")
+            Spacer()
+            Text("¥" + predFmt(totalBudget)).bold().foregroundColor(Color.dmBlue)
+          }
+          Button("📤 导出/分享补货清单") {
+            shareURL = s.writeTemp("补货清单.csv", replenishCSV(replenish))
+            msg = "已生成补货清单"
+          }
+        }
+        if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(.secondary) }
+      }
+      Section("⚠ 异常消耗预警（\(warnList.count)）") {
+        if warnList.isEmpty {
+          Text("暂无异常消耗（近7天日均未达近90天日均2倍）").foregroundColor(.secondary)
+        }
+        ForEach(Array(warnList.prefix(50))) { p in
+          VStack(alignment: .leading, spacing: 3) {
+            PredictCard(p: p)
+            Text("近7天日均 " + predFmt(p.w7.daily) + p.unit + "（\(p.w7.count)笔）"
+              + " vs 近90天日均 " + predFmt(p.w90.daily) + p.unit + "（\(p.w90.count)笔）")
+              .font(.caption).foregroundColor(Color.dmRed)
+          }
+        }
+      }
+      Section("🐌 呆滞占用（\(staleList.count)，预计超180天用不完/长期未动）") {
+        if staleList.isEmpty {
+          Text("暂无呆滞物资").foregroundColor(.secondary)
+        }
+        ForEach(Array(staleList.prefix(50))) { p in
+          VStack(alignment: .leading, spacing: 3) {
+            PredictCard(p: p)
+            let price = p.mat["price"]?.n ?? p.mat["unitPrice"]?.n ?? 0
+            Text((p.daysLeft != nil ? "预计约\(Int((p.daysLeft ?? 0).rounded(.down)))天用完" : p.reason)
+              + (price > 0 ? " · 占用约 ¥" + predFmt(p.stock * price) : " · 单价未填"))
+              .font(.caption).foregroundColor(.secondary)
+          }
+        }
+      }
+    }
+    .navigationTitle("AI库存预测")
+    .searchable(text: $q, prompt: "搜索名称/规格/分类/编码，如：卫生纸")
+    .sheet(item: $shareURL) { url in ShareSheet(url: url) }
+    .refreshable { await s.syncMerge() }
+  }
+  func replenishCSV(_ groups: [PredReplenishGroup]) -> String {
+    var lines = ["供应商,物资,规格,单位,现存,日均,预计用完,建议补货量,单价,预算"]
+    for g in groups {
+      for it in g.items {
+        let cells = [g.supplier, it.name, it.spec, it.unit, predFmt(it.stock),
+                     predFmt(it.rate), predDateStr(it.runoutTs ?? 0),
+                     predFmt(it.suggestQty), predFmt(it.price), predFmt(it.budget)]
+        lines.append(cells.map { $0.replacingOccurrences(of: ",", with: " ") }
+          .joined(separator: ","))
+      }
+    }
+    return lines.joined(separator: "\r\n")
+  }
+}

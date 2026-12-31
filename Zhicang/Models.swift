@@ -48,7 +48,8 @@ enum JSONValue: Codable, Equatable {
 }
 typealias Row = [String:JSONValue]
 func fmtQ(_ v: Double) -> String {
-  if v == v.rounded() { return String(Int64(v)) }
+  guard v.isFinite else { return "0" }
+  if v == v.rounded() && abs(v) < 9e15 { return String(Int64(v)) }
   var t = String(format: "%.3f", v)
   while t.hasSuffix("0") { t.removeLast() }
   if t.hasSuffix(".") { t.removeLast() }

@@ -1040,49 +1040,49 @@ struct MaterialEditView: View {
         TextField("分类", text: $category)
         TextField("英文名", text: $nameEn).autocapitalization(.none)
       }
-      ForEach(Array(rows.enumerated()), id: \.element.id) { idx, _ in
+      ForEach($rows) { $row in
         Section {
           HStack {
             VStack(alignment: .leading, spacing: 2) {
               Text("规格").font(.caption).foregroundColor(.secondary)
-              TextField("规格", text: $rows[idx].spec)
+              TextField("规格", text: $row.spec)
             }
             VStack(alignment: .leading, spacing: 2) {
               Text("单位").font(.caption).foregroundColor(.secondary)
-              TextField("单位", text: $rows[idx].unit)
+              TextField("单位", text: $row.unit)
             }.frame(width: 90)
-            Button { if rows.count > 1 { rows.remove(at: idx) } } label: {
+            Button { if rows.count > 1 { rows.removeAll { $0.id == row.id } } } label: {
               Text("✕").font(.title3).foregroundColor(Color.dmRed)
             }.buttonStyle(.plain)
           }
           HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
               Text("编码").font(.caption).foregroundColor(.secondary)
-              TextField("可空", text: $rows[idx].code).autocapitalization(.none)
+              TextField("可空", text: $row.code).autocapitalization(.none)
             }
             VStack(alignment: .leading, spacing: 2) {
               Text("单价").font(.caption).foregroundColor(.secondary)
-              TextField("0.0", text: $rows[idx].price).keyboardType(.decimalPad)
+              TextField("0.0", text: $row.price).keyboardType(.decimalPad)
             }
             VStack(alignment: .leading, spacing: 2) {
               Text("位置").font(.caption).foregroundColor(.secondary)
-              TextField("位置", text: $rows[idx].location)
+              TextField("位置", text: $row.location)
             }
           }
           HStack(spacing: 10) {
             Button {
-              for i in rows.indices { rows[i].isDefault = (i == idx) }
+              for i in rows.indices { rows[i].isDefault = (rows[i].id == row.id) }
             } label: {
               HStack(spacing: 4) {
-                Text(rows[idx].isDefault ? "◉" : "○").foregroundColor(rows[idx].isDefault ? Color.dmBlue : .secondary)
+                Text(row.isDefault ? "◉" : "○").foregroundColor(row.isDefault ? Color.dmBlue : .secondary)
                 Text("★默认").foregroundColor(Color.dmText)
               }
             }.buttonStyle(.plain)
-            Text("库存 \(fmtQ(stock)) \(rows[idx].unit)").font(.caption).foregroundColor(.secondary)
+            Text("库存 \(fmtQ(stock)) \(row.unit)").font(.caption).foregroundColor(.secondary)
             Text("预警值").font(.caption).foregroundColor(.secondary)
-            TextField("0=不预警", text: $rows[idx].warn).keyboardType(.decimalPad).frame(width: 90)
+            TextField("0=不预警", text: $row.warn).keyboardType(.decimalPad).frame(width: 90)
           }
-          Picker("仓库", selection: $rows[idx].wh) {
+          Picker("仓库", selection: $row.wh) {
             Text("未设置（随档案默认仓）").tag("")
             ForEach(Array(s.warehouses.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }.enumerated()), id: \.offset) { _, w in
               Text(w["name"]?.s ?? "").tag(w["uuid"]?.s ?? "")
@@ -1483,7 +1483,7 @@ struct DataMgmtView: View {
     parts.append("【仓库档案】\r\n" + tsv([["名称", "备注"]] +
       s.warehouses.map { [$0["name"]?.s ?? "", $0["note"]?.s ?? $0["remark"]?.s ?? ""] }))
     parts.append("【台账】\r\n" + tsv(ledgerRows(since: 0)))
-    parts.append("【库存】\r\n" + (try? String(contentsOf: stockFile(), encoding: .utf8))!)
+    parts.append("【库存】\r\n" + ((try? String(contentsOf: stockFile(), encoding: .utf8)) ?? ""))
     parts.append("【备忘录】\r\n" + tsv([["内容", "更新时间"]] +
       s.memos.map { [memoPlain($0["content"]?.s ?? ""), fmtDate($0["updatedAt"]?.n ?? 0)] }))
     parts.append("【调整历史】\r\n" + tsv([["物资", "类型", "数量", "事由", "时间"]] +
@@ -1569,9 +1569,9 @@ struct StockAnalysisView: View {
   var body: some View {
     let cells = s.stockCells()
     let since = Date().timeIntervalSince1970 * 1000 - 90 * 86400000
+    let recentIds = Set(s.records.filter { ($0["ts"]?.n ?? 0) >= since }.map { $0["materialUuid"]?.s ?? "" })
     let stale = s.materials.filter { m in
-      s.totalStock(m["uuid"]?.s ?? "", cells: cells) > 0
-        && !s.records.contains { $0["materialUuid"]?.s == m["uuid"]?.s && ($0["ts"]?.n ?? 0) >= since }
+      s.totalStock(m["uuid"]?.s ?? "", cells: cells) > 0 && !recentIds.contains(m["uuid"]?.s ?? "")
     }.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }
     let scrapQty = s.records.filter { ($0["type"]?.s ?? "") == "SCRAP" }.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }
     let inQty = s.records.filter { ($0["type"]?.s ?? "") == "IN" }.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }

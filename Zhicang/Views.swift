@@ -1,128 +1,1818 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-// 安卓版配色（现行 11.93）：主色 #2563eb / 背景 #f6f7f9 / 文字 #1f2937 / 红 #dc2626 / 绿 #16a34a
+// 安卓版 11.93 配色：主色 #2563eb / 背景 #f6f7f9 / 文字 #1f2937 / 红 #dc2626 / 绿 #16a34a / 橙 #f59e0b
 extension Color {
   static let dmBlue = Color(red: 37/255, green: 99/255, blue: 235/255)
   static let dmBg = Color(red: 246/255, green: 247/255, blue: 249/255)
   static let dmText = Color(red: 31/255, green: 41/255, blue: 55/255)
   static let dmRed = Color(red: 220/255, green: 38/255, blue: 38/255)
   static let dmGreen = Color(red: 22/255, green: 163/255, blue: 74/255)
+  static let dmOrange = Color(red: 245/255, green: 158/255, blue: 11/255)
+  static let dmLight = Color(red: 238/255, green: 244/255, blue: 255/255)
+  static let dmGrayBtn = Color(red: 229/255, green: 231/255, blue: 235/255)
+}
+func themeColor() -> Color {
+  switch UserDefaults.standard.string(forKey: "dmTheme") ?? "现版蓝" {
+  case "工地橙": return Color(red: 234/255, green: 88/255, blue: 12/255)
+  case "深海军": return Color(red: 30/255, green: 58/255, blue: 138/255)
+  default: return Color.dmBlue
+  }
+}
+extension View {
+  func dmCard() -> some View {
+    self.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+      .background(Color.white).cornerRadius(14)
+  }
+}
+func blueBtn(_ t: String) -> some View {
+  Text(t).font(.headline).foregroundColor(.white)
+    .frame(maxWidth: .infinity).padding(.vertical, 14)
+    .background(Color.dmBlue).cornerRadius(10)
+}
+func grayBtn(_ t: String) -> some View {
+  Text(t).foregroundColor(Color.dmText)
+    .frame(maxWidth: .infinity).padding(.vertical, 13)
+    .background(Color.dmGrayBtn).cornerRadius(6)
+}
+func outlineBtn(_ t: String) -> some View {
+  Text(t).foregroundColor(Color.dmBlue)
+    .frame(maxWidth: .infinity).padding(.vertical, 12)
+    .background(Color.dmLight).cornerRadius(10)
+    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.dmBlue.opacity(0.6)))
+}
+
+// 顶栏：蓝底「页面名 v11.93 账号（管理员） 退出 ⚙」
+struct TopBar: View {
+  @EnvironmentObject var s: Store
+  var title: String
+  var body: some View {
+    HStack(spacing: 8) {
+      Text(title).font(.system(size: 19, weight: .bold)).foregroundColor(.white).lineLimit(1)
+      Spacer(minLength: 2)
+      Text("v11.93").font(.system(size: 12)).foregroundColor(.white.opacity(0.75))
+      Text(s.user + (s.role == "admin" ? "（管理员）" : "")).font(.system(size: 12)).foregroundColor(.white).lineLimit(1)
+      Button("退出") { s.logout() }.font(.system(size: 14)).foregroundColor(.white)
+      NavigationLink(destination: SettingsView()) { Text("⚙️").font(.system(size: 17)) }
+    }
+    .padding(.horizontal, 14).padding(.vertical, 12)
+    .background(themeColor())
+  }
+}
+struct SubBar: View {
+  var title: String
+  @Environment(\.dismiss) var dismiss
+  var body: some View {
+    HStack(spacing: 14) {
+      Button("← 返回") { dismiss() }.foregroundColor(.white).font(.system(size: 15))
+      Text(title).font(.system(size: 18, weight: .bold)).foregroundColor(.white)
+      Spacer()
+    }.padding(.horizontal, 14).padding(.vertical, 12).background(themeColor())
+  }
+}
+struct Page<Content: View>: View {
+  var title: String
+  @ViewBuilder var content: Content
+  var body: some View {
+    NavigationView {
+      VStack(spacing: 0) {
+        TopBar(title: title)
+        content
+      }.background(Color.dmBg).navigationBarHidden(true)
+    }.navigationViewStyle(.stack)
+  }
 }
 
 struct RootView: View {
   @EnvironmentObject var s: Store
+  @State var tab = 0
+  @State var unlocked = false
   var body: some View {
     if s.token.isEmpty { LoginView() }
-    else {
-      TabView {
-        MaterialsView().tabItem { Label("物资档案", systemImage: "shippingbox") }
-        BizView().tabItem { Label("出入库", systemImage: "arrow.left.arrow.right") }
-        LedgerView().tabItem { Label("台账", systemImage: "list.bullet.rectangle") }
-        MoreView().tabItem { Label("更多", systemImage: "ellipsis.circle") }
-        SyncView().tabItem { Label("同步", systemImage: "arrow.triangle.2.circlepath") }
+    else if UserDefaults.standard.bool(forKey: "dmPrivacyLock") && !unlocked {
+      PrivacyUnlockView(unlocked: $unlocked)
+    } else {
+      VStack(spacing: 0) {
+        ZStack {
+          HomeView(tab: $tab).opacity(tab == 0 ? 1 : 0).allowsHitTesting(tab == 0)
+          BizMenuView(tab: $tab).opacity(tab == 1 ? 1 : 0).allowsHitTesting(tab == 1)
+          StocktakeView().opacity(tab == 2 ? 1 : 0).allowsHitTesting(tab == 2)
+          LedgerView().opacity(tab == 3 ? 1 : 0).allowsHitTesting(tab == 3)
+          MaterialsView().opacity(tab == 4 ? 1 : 0).allowsHitTesting(tab == 4)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        HStack(spacing: 0) {
+          tabBtn(0, "🏠", "首页"); tabBtn(1, "📦", "业务"); tabBtn(2, "🔍", "盘点")
+          tabBtn(3, "📒", "台账"); tabBtn(4, "🗂️", "物资")
+        }.padding(.top, 6).padding(.bottom, 4).background(Color.white)
+          .overlay(Divider(), alignment: .top)
       }.tint(Color.dmBlue)
+    }
+  }
+  func tabBtn(_ i: Int, _ icon: String, _ name: String) -> some View {
+    Button { tab = i } label: {
+      VStack(spacing: 1) {
+        Text(icon).font(.system(size: 21))
+        Text(name).font(.system(size: 12)).foregroundColor(tab == i ? Color.dmBlue : .secondary)
+      }.frame(maxWidth: .infinity)
     }
   }
 }
 
-struct LoginView: View {
-  @EnvironmentObject var s: Store
-  @State var u = ""
-  @State var p = ""
+struct PrivacyUnlockView: View {
+  @Binding var unlocked: Bool
+  @State var pin = ""
+  @State var msg = ""
   var body: some View {
     VStack(spacing: 16) {
       Spacer()
-      if let icon = UIImage(named: "AppIcon") {
-        Image(uiImage: icon).resizable().scaledToFit()
-          .frame(width: 96, height: 96).cornerRadius(20)
-      } else {
-        Image(systemName: "shippingbox.fill").font(.system(size: 56)).foregroundColor(Color.dmBlue)
-      }
-      Text("大明智仓管家").font(.title.bold()).foregroundColor(Color.dmText)
-      Text("云端账号登录 · v11.93").foregroundColor(.secondary)
-      TextField("用户名", text: $u).textFieldStyle(.roundedBorder).autocapitalization(.none)
-      SecureField("密码", text: $p).textFieldStyle(.roundedBorder)
-      Button(s.busy ? "登录中…" : "登录") { Task { await s.login(u, p) } }
-        .buttonStyle(.borderedProminent).tint(Color.dmBlue).disabled(s.busy || u.isEmpty || p.isEmpty)
-      if !s.msg.isEmpty { Text(s.msg).foregroundColor(Color.dmRed).font(.footnote) }
+      Text("🔒").font(.system(size: 48))
+      Text("隐私锁").font(.title2.bold())
+      SecureField("数字密码", text: $pin).keyboardType(.numberPad)
+        .textFieldStyle(.roundedBorder).frame(maxWidth: 240)
+      Button("解锁") {
+        if pin == (UserDefaults.standard.string(forKey: "dmPrivacyPin") ?? "") { unlocked = true }
+        else { msg = "密码不对" }
+      }.buttonStyle(.borderedProminent).tint(Color.dmBlue)
+      if !msg.isEmpty { Text(msg).foregroundColor(Color.dmRed).font(.footnote) }
       Spacer()
     }.padding(28).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.dmBg)
   }
 }
 
-struct MaterialsView: View {
+// ---------- 登录（照安卓截图，密码不预填） ----------
+struct LoginView: View {
   @EnvironmentObject var s: Store
-  @State var q = ""
-  @State var onlyStock = false
-  @State var showAdd = false
+  @State var u = ""
+  @State var p = ""
+  @State var connected: Bool? = nil
+  var body: some View {
+    NavigationView {
+      ScrollView {
+        VStack(spacing: 0) {
+          Spacer().frame(height: 36)
+          if let icon = UIImage(named: "AppIcon") {
+            Image(uiImage: icon).resizable().scaledToFit().frame(width: 92, height: 92).cornerRadius(18)
+          } else {
+            Text("📦").font(.system(size: 64))
+          }
+          Text("大明智仓管家").font(.system(size: 27, weight: .bold)).foregroundColor(Color.dmText).padding(.top, 14)
+          Text("账号登录（全系统统一账号）").foregroundColor(.secondary).padding(.top, 6)
+          VStack(spacing: 22) {
+            VStack(spacing: 4) {
+              TextField("账号", text: $u).autocapitalization(.none).disableAutocorrection(true)
+              Divider().background(Color.dmBlue)
+            }
+            VStack(spacing: 4) {
+              SecureField("密码", text: $p)
+              Divider()
+            }
+          }.padding(.top, 26)
+          Button { Task { await s.login(u, p) } } label: {
+            Text(s.busy ? "登 录 中…" : "登 录").font(.headline).foregroundColor(.white)
+              .frame(maxWidth: .infinity).padding(.vertical, 15)
+              .background(Color.dmBlue).cornerRadius(6)
+          }.padding(.top, 30).disabled(s.busy || u.isEmpty || p.isEmpty)
+          if !s.msg.isEmpty && s.msg != "登录成功" {
+            Text(s.msg).foregroundColor(Color.dmRed).font(.footnote).padding(.top, 10)
+          }
+          NavigationLink(destination: RegisterView()) {
+            Text("📝 注册新账号").foregroundColor(Color.dmBlue)
+              .frame(maxWidth: .infinity).padding(.vertical, 14)
+              .background(Color.white).cornerRadius(6)
+              .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
+          }.padding(.top, 22)
+          Text(connected == true ? "✅ 账号服务已连接" : connected == false ? "⚠️ 账号服务未连接（检查网络）" : "账号服务连接中…")
+            .foregroundColor(.secondary).font(.system(size: 14)).padding(.top, 20)
+          VStack(spacing: 6) {
+            Text("账号统一管理：新注册的账号需授权后才能登录；没有账号请联系下方联系人")
+              .font(.system(size: 14)).foregroundColor(.secondary).multilineTextAlignment(.center)
+            Text("📞 18571090000　微信：nftscj").font(.system(size: 16)).foregroundColor(Color.dmText)
+          }.padding(16).frame(maxWidth: .infinity)
+            .background(Color(red: 247/255, green: 248/255, blue: 252/255)).padding(.top, 18)
+          Text("版本 11.93").foregroundColor(.secondary).font(.system(size: 14)).padding(.top, 26)
+          Spacer().frame(height: 30)
+        }.padding(.horizontal, 30)
+      }.background(Color.white).navigationBarHidden(true)
+      .task {
+        var req = URLRequest(url: URL(string: "https://auth.vi.gs")!)
+        req.httpMethod = "HEAD"; req.timeoutInterval = 8
+        connected = (try? await URLSession.shared.data(for: req)) != nil
+      }
+    }.navigationViewStyle(.stack)
+  }
+}
+
+struct RegisterView: View {
+  @EnvironmentObject var s: Store
+  @State var u = ""
+  @State var p = ""
+  @State var p2 = ""
+  @State var msg = ""
+  @State var busy = false
+  var body: some View {
+    Form {
+      Section("注册新账号") {
+        TextField("账号", text: $u).autocapitalization(.none)
+        SecureField("密码（至少4位）", text: $p)
+        SecureField("再输一次密码", text: $p2)
+      }
+      Button(busy ? "注册中…" : "注册") { Task { await register() } }.disabled(busy)
+      Text("新注册的账号需管理员授权后才能登录；没有账号请联系 18571090000（微信 nftscj）。")
+        .font(.footnote).foregroundColor(.secondary)
+      if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(Color.dmRed) }
+    }.navigationTitle("注册新账号")
+  }
+  func register() async {
+    let name = u.trimmingCharacters(in: .whitespaces)
+    guard !name.isEmpty, p.count >= 4 else { msg = "账号不能为空，密码至少4位"; return }
+    guard p == p2 else { msg = "两次密码不一致"; return }
+    busy = true; defer { busy = false }
+    let (ok, m) = await s.cloudPost2("/api/register", .obj(["u": .str(name), "p": .str(s.hashPw(name, p))]))
+    msg = ok ? "注册成功，请联系管理员授权后登录" : "注册失败：" + (m.isEmpty ? "请联系管理员开通账号" : m)
+  }
+}
+
+// ---------- 首页 ----------
+struct HomeView: View {
+  @EnvironmentObject var s: Store
+  @Binding var tab: Int
+  @AppStorage("dmProject") var project = "Wwk Boram Airport"
+  @AppStorage("dmPerson") var person = "徐维明"
   var body: some View {
     let cells = s.stockCells()
-    let list = s.materials.filter { m in
-      if onlyStock && s.totalStock(m["uuid"]?.s ?? "", cells: cells) <= 0 { return false }
-      if q.isEmpty { return true }
-      let hay = [m["name"]?.s ?? "", m["spec"]?.s ?? "", m["code"]?.s ?? "", m["nameEn"]?.s ?? "", m["category"]?.s ?? ""].joined(separator: " ")
-      return q.split(separator: " ").allSatisfy { hay.localizedCaseInsensitiveContains(String($0)) }
-    }.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }
-    let totals = s.materials.map { s.totalStock($0["uuid"]?.s ?? "", cells: cells) }
-    let lowCount = zip(s.materials, totals).filter { $0.1 <= ($0.0["warnQty"]?.n ?? 0) }.count
-    let zeroCount = totals.filter { $0 <= 0 }.count
-    NavigationView {
-      List {
-        Section {
-          HStack {
-            statCell("物资总数", "\(s.materials.count)", Color.dmText)
-            statCell("台账", "\(s.records.count)", Color.dmText)
-            statCell("低库存", "\(lowCount)", Color.dmRed)
-            statCell("零库存", "\(zeroCount)", Color.dmRed)
-          }
-          NavigationLink("📊 仪表盘 / 库存健康") { DashboardView() }
-          NavigationLink("🏭 仓库档案") { WarehouseListView() }
-        }
-        Toggle("只看有库存", isOn: $onlyStock)
-        ForEach(Array(list.enumerated()), id: \.offset) { _, m in
-          let total = s.totalStock(m["uuid"]?.s ?? "", cells: cells)
-          let warn = m["warnQty"]?.n ?? 0
-          let low = total <= warn
-          NavigationLink(destination: MaterialDetail(mat: m, cells: cells[m["uuid"]?.s ?? ""] ?? [:])) {
+    let total = s.materials.reduce(0.0) { $0 + s.totalStock($0["uuid"]?.s ?? "", cells: cells) }
+    let cal = Calendar.current
+    let today0 = cal.startOfDay(for: Date()).timeIntervalSince1970 * 1000
+    let todayIn = s.records.filter { ($0["type"]?.s ?? "") == "IN" && ($0["ts"]?.n ?? 0) >= today0 }.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }
+    let todayOut = s.records.filter { ($0["type"]?.s ?? "") == "OUT" && ($0["ts"]?.n ?? 0) >= today0 }.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }
+    Page(title: "大明智仓管家") {
+      ScrollView {
+        VStack(spacing: 12) {
+          HStack(spacing: 12) {
+            if let icon = UIImage(named: "AppIcon") {
+              Image(uiImage: icon).resizable().scaledToFit().frame(width: 46, height: 46).cornerRadius(10)
+            } else { Text("📦").font(.system(size: 34)) }
             VStack(alignment: .leading, spacing: 3) {
-              HStack {
-                Text(m["name"]?.s ?? "").font(.headline)
-                  .foregroundColor(low ? Color.dmRed : Color.dmText)
-                Spacer()
-                Text(fmtQ(total) + (m["unit"]?.s ?? ""))
-                  .font(.headline)
-                  .foregroundColor(low ? Color.dmRed : Color.dmGreen)
-              }
-              Text([m["spec"]?.s ?? "", m["category"]?.s ?? "",
-                    s.whName(m["defaultWarehouseUuid"]?.s ?? ""),
-                    (m["location"]?.s ?? "").isEmpty ? "" : "📍" + (m["location"]?.s ?? ""),
-                    low ? "⚠ 低库存（预警 \(fmtQ(warn))）" : ""]
-                .filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(.caption).foregroundColor(low ? Color.dmRed : .secondary)
+              Text("\(project) · \(person)").font(.system(size: 16, weight: .semibold)).foregroundColor(Color.dmText)
+              Text("全部仓库").font(.system(size: 13)).foregroundColor(.secondary)
             }
+            Spacer()
+          }.dmCard()
+          VStack(alignment: .leading, spacing: 6) {
+            Text(fmtQ(total)).font(.system(size: 40, weight: .bold)).foregroundColor(.white)
+            Text("当前库存总量（按件/单位汇总）").font(.system(size: 13)).foregroundColor(.white.opacity(0.9))
+          }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [Color(red: 59/255, green: 130/255, blue: 246/255), Color.dmBlue],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+            .cornerRadius(14)
+          HStack(spacing: 12) {
+            statCard("\(s.materials.count)", "物资种类")
+            statCard(fmtQ(todayIn), "今日入库")
+            statCard(fmtQ(todayOut), "今日出库")
           }
-          .listRowBackground(low ? Color.dmRed.opacity(0.12) : Color(.systemBackground))
-        }
+          VStack(alignment: .leading, spacing: 10) {
+            HStack {
+              Text("近7日出入库趋势").font(.headline).foregroundColor(Color.dmText)
+              Spacer()
+              NavigationLink(destination: DashboardView()) {
+                Text("完整趋势 ›").font(.system(size: 13)).foregroundColor(Color.dmBlue)
+              }
+            }
+            TrendChart()
+            HStack(spacing: 22) {
+              Spacer()
+              HStack(spacing: 5) { Rectangle().fill(Color.dmGreen).frame(width: 12, height: 12); Text("入库").font(.caption).foregroundColor(.secondary) }
+              HStack(spacing: 5) { Rectangle().fill(Color.dmRed).frame(width: 12, height: 12); Text("出库").font(.caption).foregroundColor(.secondary) }
+              Spacer()
+            }
+          }.dmCard()
+          VStack(alignment: .leading, spacing: 6) {
+            Text("📊 数据自检").font(.headline).foregroundColor(Color.dmText)
+            Text("物资 \(s.materials.count) 种 · 仓库 \(s.warehouses.count) 个 · 台账 \(s.records.count) 条")
+              .font(.system(size: 14)).foregroundColor(.secondary)
+            Text("若台账为 0：请先「新增物资」→「新增仓库」→「入库点验」，数据才会进入台账。")
+              .font(.system(size: 13)).foregroundColor(.secondary)
+            if !s.msg.isEmpty { Text(s.msg).font(.caption).foregroundColor(Color.dmBlue) }
+          }.dmCard()
+          NavigationLink(destination: MemoListView()) { blueBtn("📝 备忘录（新建 / 编辑 / 删除）") }
+          VStack(alignment: .leading, spacing: 14) {
+            Text("⚡ 快捷办理").font(.headline).foregroundColor(Color.dmText)
+            HStack(spacing: 0) {
+              quickLink("⬇️", "入库点验", BizFormView("IN"))
+              quickLink("⬆️", "出库点验", BizFormView("OUT"))
+              quickLink("🔄", "物资调拨", BizFormView("TRANSFER"))
+            }
+            HStack(spacing: 0) {
+              quickLink("♻️", "废旧处理", BizFormView("SCRAP"))
+              Button { tab = 2 } label: { quickCell("🔍", "库存盘点") }
+              Button { tab = 3 } label: { quickCell("📒", "台账查询") }
+            }
+            Divider()
+            NavigationLink(destination: DashboardView()) {
+              menuRow("📊", "仪表盘", "库存总值 · 低库存提醒 · 本月出入库")
+            }
+            NavigationLink(destination: LifeBoardView()) {
+              menuRow("🧻", "生活用品看板", "领用频率 · 到期提醒 · 标准周期")
+            }
+          }.dmCard()
+        }.padding(12)
+      }.refreshable { await s.syncMerge() }
+    }
+  }
+  func statCard(_ v: String, _ label: String) -> some View {
+    VStack(spacing: 4) {
+      Text(v).font(.system(size: 24, weight: .semibold)).foregroundColor(Color.dmBlue)
+      Text(label).font(.system(size: 13)).foregroundColor(.secondary)
+    }.padding(.vertical, 14).frame(maxWidth: .infinity).background(Color.white).cornerRadius(14)
+  }
+  func quickCell(_ icon: String, _ name: String) -> some View {
+    VStack(spacing: 6) {
+      Text(icon).font(.system(size: 30))
+      Text(name).font(.system(size: 14)).foregroundColor(Color.dmText)
+    }.frame(maxWidth: .infinity).padding(.vertical, 8)
+  }
+  func quickLink<D: View>(_ icon: String, _ name: String, _ dest: D) -> some View {
+    NavigationLink(destination: dest) { quickCell(icon, name) }
+  }
+}
+func menuRow(_ icon: String, _ title: String, _ sub: String) -> some View {
+  HStack(spacing: 12) {
+    Text(icon).font(.system(size: 22))
+      .frame(width: 46, height: 46).background(Color.dmLight).clipShape(Circle())
+    VStack(alignment: .leading, spacing: 3) {
+      Text(title).font(.system(size: 16, weight: .semibold)).foregroundColor(Color.dmText)
+      Text(sub).font(.system(size: 13)).foregroundColor(.secondary)
+    }
+    Spacer()
+    Text("›").foregroundColor(.secondary)
+  }.padding(.vertical, 4)
+}
+
+struct TrendChart: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let cal = Calendar.current
+    let days: [(String, Double, Double)] = (0..<7).reversed().map { back in
+      let day = cal.date(byAdding: .day, value: -back, to: cal.startOfDay(for: Date()))!
+      let t0 = day.timeIntervalSince1970 * 1000, t1 = t0 + 86400000
+      let inn = s.records.filter { ($0["type"]?.s ?? "") == "IN" && ($0["ts"]?.n ?? 0) >= t0 && ($0["ts"]?.n ?? 0) < t1 }.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }
+      let out = s.records.filter { ($0["type"]?.s ?? "") == "OUT" && ($0["ts"]?.n ?? 0) >= t0 && ($0["ts"]?.n ?? 0) < t1 }.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }
+      let f = DateFormatter(); f.dateFormat = "MM-dd"
+      return (f.string(from: day), inn, out)
+    }
+    let maxV = max(1, days.map { max($0.1, $0.2) }.max() ?? 1)
+    HStack(alignment: .bottom, spacing: 6) {
+      ForEach(Array(days.enumerated()), id: \.offset) { _, d in
+        VStack(spacing: 4) {
+          HStack(alignment: .bottom, spacing: 2) {
+            Rectangle().fill(Color.dmGreen).frame(width: 9, height: max(1, 110 * d.1 / maxV))
+            Rectangle().fill(Color.dmRed).frame(width: 9, height: max(1, 110 * d.2 / maxV))
+          }.frame(height: 112, alignment: .bottom)
+          Text(d.0).font(.system(size: 10)).foregroundColor(.secondary)
+        }.frame(maxWidth: .infinity)
       }
-      .navigationTitle("📦 物资档案 (\(list.count))")
-      .searchable(text: $q, prompt: "名称/规格/编码")
-      .refreshable { await s.syncMerge() }
-      .toolbar {
-        ToolbarItem(placement: .navigationBarTrailing) {
-          Button("➕ 新增") { showAdd = true }
-        }
-      }
-      .sheet(isPresented: $showAdd) { NavigationView { MaterialEditView(mat: nil) } }
     }
   }
 }
 
-extension MaterialsView {
-  func statCell(_ label: String, _ value: String, _ color: Color) -> some View {
-    VStack(spacing: 2) {
-      Text(value).font(.headline).foregroundColor(color)
-      Text(label).font(.caption).foregroundColor(.secondary)
-    }.frame(maxWidth: .infinity)
+struct LifeBoardView: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let cells = s.stockCells()
+    let since = Date().timeIntervalSince1970 * 1000 - 30 * 86400000
+    let list = s.materials.filter {
+      ($0["category"]?.s ?? "").contains("生活") || ($0["name"]?.s ?? "").contains("生活")
+    }.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }
+    List {
+      Section("🧻 生活用品看板（领用频率 · 到期提醒 · 标准周期）") {
+        ForEach(Array(list.enumerated()), id: \.offset) { _, m in
+          let uuid = m["uuid"]?.s ?? ""
+          let outs = s.records.filter { $0["materialUuid"]?.s == uuid && ($0["type"]?.s ?? "") == "OUT" }
+          let recent = outs.filter { ($0["ts"]?.n ?? 0) >= since }
+          let last = outs.map { $0["ts"]?.n ?? 0 }.max() ?? 0
+          let stock = s.totalStock(uuid, cells: cells)
+          let warn = m["warnQty"]?.n ?? 0
+          NavigationLink(destination: MaterialDetail(mat: m, cells: cells[uuid] ?? [:])) {
+            VStack(alignment: .leading, spacing: 3) {
+              HStack {
+                Text(m["name"]?.s ?? "").font(.headline)
+                Spacer()
+                Text(fmtQ(stock) + (m["unit"]?.s ?? ""))
+                  .foregroundColor(warn > 0 && stock <= warn ? Color.dmRed : Color.dmGreen)
+              }
+              Text("近30日领用 \(recent.count) 笔 · 共 \(fmtQ(recent.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }))\(m["unit"]?.s ?? "") · 上次领用 \(last > 0 ? fmtDate(last) : "无")\(warn > 0 && stock <= warn ? " · ⚠ 到期/低库存提醒" : "")")
+                .font(.caption).foregroundColor(.secondary)
+            }
+          }
+        }
+        if list.isEmpty { Text("暂无生活类物资（分类含「生活」）").foregroundColor(.secondary) }
+      }
+    }.navigationTitle("生活用品看板")
+  }
+}
+
+
+// ---------- 业务 ----------
+struct BizMenuView: View {
+  @Binding var tab: Int
+  var body: some View {
+    Page(title: "业务办理") {
+      ScrollView {
+        VStack(spacing: 12) {
+          Text("选择业务类型进行办理。所有单据自动登记入账，可在「台账」中查询追溯。工具借还只登记借还台账，不占用库存。")
+            .font(.system(size: 14)).foregroundColor(.secondary).dmCard()
+          navCard("⬇️", "入库点验", "到货签收 · 数量核验", BizFormView("IN"))
+          navCard("⬆️", "出库点验", "发货核验 · 库存扣减", BizFormView("OUT"))
+          navCard("🔄", "物资调拨", "库间调拨转移", BizFormView("TRANSFER"))
+          navCard("♻️", "废旧物资处理", "报废审批 · 处置", BizFormView("SCRAP"))
+          navCard("🔧", "工具借还", "借用登记 · 归还销账（不占用库存）", ToolHomeView())
+          navCard("💊", "药品领用", "领用登记 · 归还销账（领用扣库存）", MedicineView())
+          navCard("📊", "仪表盘", "库存总值 · 预警 · 本月出入库", DashboardView())
+          navCard("🧻", "生活用品看板", "领用频率 · 到期提醒 · 标准周期", LifeBoardView())
+          HStack { Text("🔍 查询与统计").font(.headline).foregroundColor(Color.dmText); Spacer() }
+            .padding(.top, 6)
+          navCard("📦", "物资查询", "按名称/编码/规格", QueryView(mode: "material"))
+          navCard("📊", "库存查询", "按物资/仓库/规格", QueryView(mode: "stock"))
+          navCard("🙋", "领用人查询", "按领用人姓名", QueryView(mode: "recipient"))
+          navCard("🏢", "领用单位查询", "按领用单位", QueryView(mode: "unit"))
+          Button { tab = 3 } label: { menuRow("📒", "台账查询", "出入库/调拨/盘点全记录").dmCard() }
+          navCard("⚠️", "库存预警物资查询", "实时库存≤预警值的物资高亮汇总", QueryView(mode: "warn"))
+          navCard("📈", "领用统计", "按领用人汇总领用数量与笔数", QueryView(mode: "stats"))
+        }.padding(12)
+      }
+    }
+  }
+  func navCard<D: View>(_ icon: String, _ t: String, _ sub: String, _ dest: D) -> some View {
+    NavigationLink(destination: dest) { menuRow(icon, t, sub).dmCard() }
+  }
+}
+struct ToolHomeView: View {
+  var body: some View {
+    List {
+      NavigationLink("🔧 工具借出登记") { BizFormView("TOOL_OUT") }
+      NavigationLink("↩️ 工具归还 / 未还清单") { ToolLoansView() }
+    }.navigationTitle("工具借还")
+  }
+}
+
+struct QueryView: View {
+  @EnvironmentObject var s: Store
+  var mode: String
+  @State var q = ""
+  var title: String {
+    ["material":"物资查询","stock":"库存查询","recipient":"领用人查询",
+     "unit":"领用单位查询","warn":"库存预警物资查询","stats":"领用统计"][mode] ?? "查询"
+  }
+  var body: some View {
+    let cells = s.stockCells()
+    List {
+      if mode == "recipient" || mode == "unit" || mode == "stats" {
+        let key = mode == "unit" ? "recipientUnit" : "recipient"
+        let groups = groupOut(key: key)
+        ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
+          VStack(alignment: .leading, spacing: 3) {
+            HStack {
+              Text(g.0.isEmpty ? "（未填）" : g.0).font(.headline)
+              Spacer()
+              Text("\(g.2) 笔 · 共 \(fmtQ(g.1))").foregroundColor(Color.dmBlue)
+            }
+            ForEach(Array(g.3.prefix(5).enumerated()), id: \.offset) { _, r in
+              Text("\(fmtDate(r["ts"]?.n ?? 0)) · \(r["materialName"]?.s ?? "") \(fmtQ(r["qty"]?.n ?? 0))\(r["materialUnit"]?.s ?? "")")
+                .font(.caption).foregroundColor(.secondary)
+            }
+          }
+        }
+        if groups.isEmpty { Text("暂无领用记录").foregroundColor(.secondary) }
+      } else {
+        let list = s.materials.filter { m in
+          let stock = s.totalStock(m["uuid"]?.s ?? "", cells: cells)
+          if mode == "warn" && !(stock <= (m["warnQty"]?.n ?? 0)) { return false }
+          if q.isEmpty { return true }
+          let hay = [m["name"]?.s ?? "", m["spec"]?.s ?? "", m["code"]?.s ?? "",
+                     s.whName(m["defaultWarehouseUuid"]?.s ?? "")].joined(separator: " ")
+          return hay.localizedCaseInsensitiveContains(q)
+        }.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }
+        ForEach(Array(list.prefix(200).enumerated()), id: \.offset) { _, m in
+          let stock = s.totalStock(m["uuid"]?.s ?? "", cells: cells)
+          let warn = m["warnQty"]?.n ?? 0
+          NavigationLink(destination: MaterialDetail(mat: m, cells: cells[m["uuid"]?.s ?? ""] ?? [:])) {
+            VStack(alignment: .leading, spacing: 3) {
+              HStack {
+                Text(m["name"]?.s ?? "").font(.headline)
+                  .foregroundColor(mode == "warn" ? Color.dmRed : Color.dmText)
+                Spacer()
+                Text(fmtQ(stock) + (m["unit"]?.s ?? ""))
+                  .foregroundColor(stock <= warn ? Color.dmRed : Color.dmGreen)
+              }
+              Text([m["spec"]?.s ?? "", m["code"]?.s ?? "", s.whName(m["defaultWarehouseUuid"]?.s ?? ""),
+                    mode == "warn" ? "预警值 \(fmtQ(warn))" : ""]
+                .filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.caption).foregroundColor(.secondary)
+            }
+          }.listRowBackground(mode == "warn" ? Color.dmRed.opacity(0.10) : Color(.systemBackground))
+        }
+        if list.count > 200 { Text("仅显示前 200 项，共 \(list.count) 项，请搜索缩小范围").font(.caption).foregroundColor(.secondary) }
+        if list.isEmpty { Text("暂无符合条件的物资").foregroundColor(.secondary) }
+      }
+    }.navigationTitle(title)
+    .searchable(text: $q, prompt: mode == "stock" ? "物资/仓库/规格" : "名称/编码/规格")
+  }
+  func groupOut(key: String) -> [(String, Double, Int, [Row])] {
+    var map: [String:[Row]] = [:]
+    for r in s.records where (r["type"]?.s ?? "") == "OUT" {
+      let k = (r[key]?.s ?? "").trimmingCharacters(in: .whitespaces)
+      if !q.isEmpty && !k.localizedCaseInsensitiveContains(q) { continue }
+      map[k, default: []].append(r)
+    }
+    return map.map { k, v in
+      (k, v.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }, v.count,
+       v.sorted { ($0["ts"]?.n ?? 0) > ($1["ts"]?.n ?? 0) })
+    }.sorted { $0.1 > $1.1 }
+  }
+}
+
+// ---------- 盘点 ----------
+struct StocktakeView: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let history = s.records.filter { ["STOCKTAKE", "TAKE"].contains($0["type"]?.s ?? "") }
+      .sorted { ($0["ts"]?.n ?? 0) > ($1["ts"]?.n ?? 0) }
+    Page(title: "库存盘点") {
+      ScrollView {
+        VStack(spacing: 12) {
+          Text("盘点结果以「实点数 - 系统数」计算差异，保存后自动生成盘盈/盘亏调整单入账。")
+            .font(.system(size: 14)).foregroundColor(.secondary).dmCard()
+          NavigationLink(destination: BizFormView("STOCKTAKE")) { blueBtn("+ 新建盘点单") }
+          HStack { Text("历史盘点记录").font(.headline).foregroundColor(Color.dmText); Spacer() }
+            .padding(.top, 4)
+          if history.isEmpty {
+            VStack(spacing: 6) {
+              Text("暂无盘点记录").foregroundColor(.secondary)
+              Text("点击上方按钮新建盘点单").foregroundColor(.secondary).font(.system(size: 14))
+            }.padding(.top, 30)
+          } else {
+            ForEach(Array(history.prefix(100).enumerated()), id: \.offset) { _, r in
+              VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                  Text(r["materialName"]?.s ?? "").font(.headline).foregroundColor(Color.dmText)
+                  Spacer()
+                  Text("实点 \(fmtQ(r["qty"]?.n ?? 0))\(r["materialUnit"]?.s ?? "")").foregroundColor(Color.dmBlue)
+                }
+                Text("\(fmtDate(r["ts"]?.n ?? 0)) · \(s.whName(r["whFromUuid"]?.s ?? "")) · \(r["operator"]?.s ?? "") · \(r["reason"]?.s ?? "")")
+                  .font(.caption).foregroundColor(.secondary)
+              }.dmCard()
+            }
+          }
+        }.padding(12)
+      }.refreshable { await s.syncMerge() }
+    }
+  }
+}
+
+// ---------- 台账 ----------
+struct LedgerView: View {
+  @EnvironmentObject var s: Store
+  @State var q = ""
+  @State var filter = "全部"
+  @State var shareURL: URL? = nil
+  @State var showImport = false
+  @State var msg = ""
+  var body: some View {
+    let recs = filtered()
+    let cells = s.stockCells()
+    Page(title: "台账查询") {
+      ScrollView {
+        VStack(spacing: 12) {
+          HStack(spacing: 4) {
+            ForEach(["全部", "入库", "出库", "报废", "工具", "药品"], id: \.self) { f in
+              Button(f) { filter = f }
+                .font(.system(size: 15))
+                .foregroundColor(filter == f ? Color.dmBlue : .secondary)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(filter == f ? Color.dmLight : Color.clear).cornerRadius(16)
+            }
+            Spacer()
+          }.padding(8).background(Color.white).cornerRadius(14)
+          HStack(spacing: 8) {
+            Text("🔍")
+            TextField("搜索物资/领用人/单位/事由/工具借还", text: $q)
+          }.padding(13).background(Color.white).cornerRadius(14)
+          HStack(spacing: 10) {
+            smallBtn("导出\nCSV") { shareURL = exportLedgerFile(recs, ext: "csv", sep: ",") }
+            smallBtn("导出\nExcel") { shareURL = exportLedgerFile(recs, ext: "xls", sep: "\t") }
+            smallBtn("备份数\n据") { shareURL = s.writeTemp("zhicang-backup.json", s.exportJSON()) }
+            smallBtn("还原数\n据") { showImport = true }
+          }
+          HStack(spacing: 10) {
+            NavigationLink(destination: AdjustHistoryView()) {
+              Text("调整历史").foregroundColor(Color.dmBlue)
+                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                .background(Color.dmLight).cornerRadius(10)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.dmBlue.opacity(0.6)))
+            }
+            Button { showImport = true } label: {
+              Text("导入数据").foregroundColor(Color.dmBlue)
+                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                .background(Color.dmLight).cornerRadius(10)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.dmBlue.opacity(0.6)))
+            }
+          }
+          Button { shareURL = exportArchiveFile() } label: {
+            Text("📦 导出物资档案（含实时库存与预警）").font(.headline).foregroundColor(.white)
+              .frame(maxWidth: .infinity).padding(.vertical, 14)
+              .background(Color.dmOrange).cornerRadius(10)
+          }
+          if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(Color.dmBlue) }
+          Text("共 \(recs.count) 条\(recs.count > 200 ? "（显示最新 200 条）" : "")")
+            .font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+          ForEach(Array(recs.prefix(200).enumerated()), id: \.offset) { _, r in
+            ledgerCard(r, cells: cells)
+          }
+          if recs.isEmpty { Text("暂无台账记录").foregroundColor(.secondary).padding(.top, 20) }
+        }.padding(12)
+      }.refreshable { await s.syncMerge() }
+    }
+    .sheet(item: $shareURL) { url in ShareSheet(url: url) }
+    .fileImporter(isPresented: $showImport, allowedContentTypes: [.json, .data]) { result in
+      if case .success(let url) = result {
+        msg = s.importJSONFile(url) ?? "导入成功，正在同步…"
+      }
+    }
+  }
+  func smallBtn(_ t: String, _ act: @escaping () -> Void) -> some View {
+    Button(action: act) {
+      Text(t).font(.system(size: 15)).foregroundColor(Color.dmBlue)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity).padding(.vertical, 10)
+        .background(Color.dmLight).cornerRadius(10)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.dmBlue.opacity(0.6)))
+    }
+  }
+  func filtered() -> [Row] {
+    s.records.filter { r in
+      let t = r["type"]?.s ?? ""
+      switch filter {
+      case "入库": if t != "IN" { return false }
+      case "出库": if t != "OUT" { return false }
+      case "报废": if t != "SCRAP" { return false }
+      case "工具": if t != "TOOL_OUT" && t != "TOOL_IN" { return false }
+      case "药品": if !(r["reason"]?.s ?? "").contains("药品") && !(r["note"]?.s ?? "").contains("药品") { return false }
+      default: break
+      }
+      if q.isEmpty { return true }
+      let hay = [r["materialName"]?.s ?? "", r["materialSpec"]?.s ?? "", r["recipient"]?.s ?? "",
+                 r["recipientUnit"]?.s ?? "", r["reason"]?.s ?? "", r["note"]?.s ?? "",
+                 r["operator"]?.s ?? ""].joined(separator: " ")
+      return hay.localizedCaseInsensitiveContains(q)
+    }.sorted { ($0["ts"]?.n ?? 0) > ($1["ts"]?.n ?? 0) }
+  }
+  func ledgerCard(_ r: Row, cells: [String:[String:Double]]) -> some View {
+    let t = r["type"]?.s ?? ""
+    let isIn = ["IN", "OPENING", "TOOL_IN"].contains(t)
+    let sign = isIn ? "+" : "-"
+    let remain = s.totalStock(r["materialUuid"]?.s ?? "", cells: cells)
+    let wh = s.whName((r["whFromUuid"]?.s ?? "").isEmpty ? (r["whToUuid"]?.s ?? "") : (r["whFromUuid"]?.s ?? ""))
+    return VStack(alignment: .leading, spacing: 7) {
+      HStack(alignment: .top) {
+        Text("\(r["materialName"]?.s ?? "")\((r["materialSpec"]?.s ?? "").isEmpty ? "" : "（\(r["materialSpec"]?.s ?? "")）")")
+          .font(.system(size: 16, weight: .semibold)).foregroundColor(Color.dmText)
+        Spacer()
+        Text("\(sign)\(fmtQ(r["qty"]?.n ?? 0))\(r["materialUnit"]?.s ?? "")")
+          .font(.system(size: 15, weight: .semibold))
+          .foregroundColor(isIn ? Color.dmGreen : Color.dmRed)
+          .padding(.horizontal, 12).padding(.vertical, 5)
+          .background((isIn ? Color.dmGreen : Color.dmRed).opacity(0.12)).cornerRadius(16)
+      }
+      Text("\(isIn ? "规格库存" : "剩余") \(fmtQ(remain))\(r["materialUnit"]?.s ?? "")")
+        .font(.system(size: 13)).foregroundColor(.secondary)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+      Text("\(typeName(t)) · \(wh.isEmpty ? "-" : wh) · - · \(r["operator"]?.s ?? "")")
+        .font(.system(size: 14)).foregroundColor(.secondary)
+      HStack(spacing: 8) {
+        Text(fmtDate(r["ts"]?.n ?? 0)).font(.system(size: 13)).foregroundColor(Color.dmBlue)
+          .padding(.horizontal, 10).padding(.vertical, 4)
+          .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.dmBlue.opacity(0.5)))
+        Text([r["recipient"]?.s ?? "", r["recipientUnit"]?.s ?? "", r["reason"]?.s ?? ""]
+          .filter { !$0.isEmpty }.joined(separator: " · "))
+          .font(.system(size: 13)).foregroundColor(.secondary).lineLimit(1)
+      }
+    }.dmCard()
+  }
+  func exportLedgerFile(_ recs: [Row], ext: String, sep: String) -> URL {
+    var lines = [["类型", "物资", "规格", "单位", "数量", "领用人", "领用单位", "经手人", "事由", "备注", "时间"].joined(separator: sep)]
+    for r in recs {
+      lines.append([typeName(r["type"]?.s ?? ""), r["materialName"]?.s ?? "", r["materialSpec"]?.s ?? "",
+                    r["materialUnit"]?.s ?? "", fmtQ(r["qty"]?.n ?? 0), r["recipient"]?.s ?? "",
+                    r["recipientUnit"]?.s ?? "", r["operator"]?.s ?? "", r["reason"]?.s ?? "",
+                    r["note"]?.s ?? "", fmtDate(r["ts"]?.n ?? 0)]
+        .map { $0.replacingOccurrences(of: sep, with: " ") }.joined(separator: sep))
+    }
+    return s.writeTemp("ledger.\(ext)", lines.joined(separator: "\r\n"))
+  }
+  func exportArchiveFile() -> URL {
+    let cells = s.stockCells()
+    var lines = [["物资", "规格", "单位", "编码", "分类", "默认仓", "位置", "实时库存", "预警值", "单价"].joined(separator: "\t")]
+    for m in s.materials.sorted(by: { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }) {
+      lines.append([m["name"]?.s ?? "", m["spec"]?.s ?? "", m["unit"]?.s ?? "", m["code"]?.s ?? "",
+                    m["category"]?.s ?? "", s.whName(m["defaultWarehouseUuid"]?.s ?? ""),
+                    m["location"]?.s ?? "", fmtQ(s.totalStock(m["uuid"]?.s ?? "", cells: cells)),
+                    fmtQ(m["warnQty"]?.n ?? 0), fmtQ(m["price"]?.n ?? m["unitPrice"]?.n ?? 0)]
+        .map { $0.replacingOccurrences(of: "\t", with: " ") }.joined(separator: "\t"))
+    }
+    return s.writeTemp("物资档案含库存预警.xls", lines.joined(separator: "\r\n"))
+  }
+}
+struct AdjustHistoryView: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let list = (s.collections["adjusts"] ?? []).sorted { ($0["ts"]?.n ?? $0["updatedAt"]?.n ?? 0) > ($1["ts"]?.n ?? $1["updatedAt"]?.n ?? 0) }
+    List {
+      ForEach(Array(list.prefix(200).enumerated()), id: \.offset) { _, r in
+        VStack(alignment: .leading, spacing: 2) {
+          Text([r["materialName"]?.s ?? "", r["type"]?.s ?? "", fmtQ(r["qty"]?.n ?? 0)]
+            .filter { !$0.isEmpty }.joined(separator: " · ")).font(.headline)
+          Text([fmtDate(r["ts"]?.n ?? r["updatedAt"]?.n ?? 0), r["reason"]?.s ?? "", r["note"]?.s ?? "", r["operator"]?.s ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: " · "))
+            .font(.caption).foregroundColor(.secondary)
+        }
+      }
+      if list.isEmpty { Text("暂无调整历史").foregroundColor(.secondary) }
+    }.navigationTitle("调整历史 (\(list.count))")
+  }
+}
+
+
+// ---------- 物资主数据（物资档案 / 仓库档案） ----------
+struct MaterialsView: View {
+  @EnvironmentObject var s: Store
+  @State var mode = "material"
+  @State var q = ""
+  @State var showAdd = false
+  @State var showAddWh = false
+  @State var editMat: Row? = nil
+  @State var editWh: Row? = nil
+  @State var deleteMat: Row? = nil
+  @State var deleteWh: Row? = nil
+  @State var confirmClear = false
+  @State var limit = 100
+  @State var msg = ""
+  @AppStorage("dmShowSearch") var showSearch = false
+  var body: some View {
+    let cells = s.stockCells()
+    let list = s.materials.filter { m in
+      if q.isEmpty { return true }
+      let hay = [m["name"]?.s ?? "", m["spec"]?.s ?? "", m["code"]?.s ?? "", m["nameEn"]?.s ?? ""].joined(separator: " ")
+      return hay.localizedCaseInsensitiveContains(q)
+    }.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }
+    Page(title: "物资主数据") {
+      ScrollView {
+        VStack(spacing: 12) {
+          HStack(spacing: 12) {
+            Button { mode = "material" } label: {
+              Text("📦 物资档案").font(.headline)
+                .foregroundColor(mode == "material" ? .white : Color.dmBlue)
+                .frame(maxWidth: .infinity).padding(.vertical, 14)
+                .background(mode == "material" ? Color.dmBlue : Color.dmLight).cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.dmBlue.opacity(mode == "material" ? 0 : 0.6)))
+            }
+            Button { mode = "warehouse" } label: {
+              Text("🏭 仓库档案").font(.headline)
+                .foregroundColor(mode == "warehouse" ? .white : Color.dmBlue)
+                .frame(maxWidth: .infinity).padding(.vertical, 14)
+                .background(mode == "warehouse" ? Color.dmBlue : Color.dmLight).cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.dmBlue.opacity(mode == "warehouse" ? 0 : 0.6)))
+            }
+          }
+          if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(Color.dmBlue) }
+          if mode == "material" {
+            NavigationLink(destination: MergeView(auto: true)) { grayBtn("🧬 重复档案归并（同名档案合并）") }
+            NavigationLink(destination: MergeView(auto: false)) { grayBtn("🔀 手动档案合并（自选档案合并）") }
+            Button { confirmClear = true } label: { grayBtn("🧹 清理送货单编码（清供应商货号）") }
+            if showSearch {
+              HStack(spacing: 8) { Text("🔍"); TextField("搜索名称/规格/编码", text: $q) }
+                .padding(13).background(Color.white).cornerRadius(14)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+              Text("📦 物资档案（\(list.count)）").font(.headline).foregroundColor(Color.dmText)
+              Button { showAdd = true } label: {
+                Text("+ 新增物资").font(.headline).foregroundColor(.white)
+                  .padding(.horizontal, 22).padding(.vertical, 12)
+                  .background(Color.dmBlue).cornerRadius(10)
+              }
+            }.dmCard()
+            ForEach(Array(list.prefix(limit).enumerated()), id: \.offset) { _, m in
+              materialCard(m, cells: cells)
+            }
+            if list.count > limit {
+              Button("显示更多（已显示 \(limit) / \(list.count)）") { limit += 100 }
+                .foregroundColor(Color.dmBlue).padding(.vertical, 8)
+            }
+          } else {
+            VStack(alignment: .leading, spacing: 12) {
+              Text("🏭 仓库档案（\(s.warehouses.count)）").font(.headline).foregroundColor(Color.dmText)
+              Button { showAddWh = true } label: {
+                Text("+ 新增仓库").font(.headline).foregroundColor(.white)
+                  .padding(.horizontal, 22).padding(.vertical, 12)
+                  .background(Color.dmBlue).cornerRadius(10)
+              }
+            }.dmCard()
+            ForEach(Array(s.warehouses.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }.enumerated()), id: \.offset) { _, w in
+              VStack(alignment: .leading, spacing: 6) {
+                NavigationLink(destination: WarehouseDetail(wh: w)) {
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text(w["name"]?.s ?? "").font(.system(size: 17, weight: .semibold)).foregroundColor(Color.dmText)
+                    Text(whNote(w)).font(.system(size: 14)).foregroundColor(.secondary)
+                  }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack(spacing: 12) {
+                  Button("编辑") { editWh = w }.buttonStyle(.plain).foregroundColor(Color.dmBlue)
+                    .padding(.horizontal, 22).padding(.vertical, 9)
+                    .background(Color.dmLight).cornerRadius(8)
+                  Button("删除") { deleteWh = w }.buttonStyle(.plain).foregroundColor(Color.dmRed)
+                    .padding(.horizontal, 22).padding(.vertical, 9)
+                    .background(Color.dmRed.opacity(0.12)).cornerRadius(8)
+                }
+              }.dmCard()
+            }
+          }
+        }.padding(12)
+      }.refreshable { await s.syncMerge() }
+    }
+    .sheet(isPresented: $showAdd) { NavigationView { MaterialEditView(mat: nil) } }
+    .sheet(isPresented: Binding(get: { editMat != nil }, set: { if !$0 { editMat = nil } })) { if let m = editMat { NavigationView { MaterialEditView(mat: m) } } }
+    .sheet(isPresented: $showAddWh) { NavigationView { WarehouseEditView(wh: nil) } }
+    .sheet(isPresented: Binding(get: { editWh != nil }, set: { if !$0 { editWh = nil } })) { if let w = editWh { NavigationView { WarehouseEditView(wh: w) } } }
+    .confirmationDialog("删除物资「\(deleteMat?["name"]?.s ?? "")」？删除会同步到云端，台账记录保留。",
+                        isPresented: Binding(get: { deleteMat != nil }, set: { if !$0 { deleteMat = nil } }),
+                        titleVisibility: .visible) {
+      Button("删除", role: .destructive) {
+        if let m = deleteMat { s.deleteMaterial(uuid: m["uuid"]?.s ?? ""); msg = "已删除，正在同步…" }
+        deleteMat = nil
+      }
+      Button("取消", role: .cancel) { deleteMat = nil }
+    }
+    .confirmationDialog("删除仓库「\(deleteWh?["name"]?.s ?? "")」？删除会同步到云端。",
+                        isPresented: Binding(get: { deleteWh != nil }, set: { if !$0 { deleteWh = nil } }),
+                        titleVisibility: .visible) {
+      Button("删除", role: .destructive) {
+        if let w = deleteWh { s.deleteWarehouse(uuid: w["uuid"]?.s ?? ""); msg = "已删除，正在同步…" }
+        deleteWh = nil
+      }
+      Button("取消", role: .cancel) { deleteWh = nil }
+    }
+    .confirmationDialog("清理全部物资档案的编码（供应商货号）？清理后同步到云端。",
+                        isPresented: $confirmClear, titleVisibility: .visible) {
+      Button("清理编码", role: .destructive) { msg = "已清理 \(s.clearCodes()) 条编码，正在同步…" }
+      Button("取消", role: .cancel) {}
+    }
+  }
+  func whNote(_ w: Row) -> String {
+    let n = w["note"]?.s ?? ""
+    if !n.isEmpty { return n }
+    let r = w["remark"]?.s ?? ""
+    return r.isEmpty ? (w["description"]?.s ?? "") : r
+  }
+  func materialCard(_ m: Row, cells: [String:[String:Double]]) -> some View {
+    let total = s.totalStock(m["uuid"]?.s ?? "", cells: cells)
+    let price = m["price"]?.n ?? m["unitPrice"]?.n ?? 0
+    return VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .top) {
+        NavigationLink(destination: MaterialDetail(mat: m, cells: cells[m["uuid"]?.s ?? ""] ?? [:])) {
+          Text(m["name"]?.s ?? "").font(.system(size: 17, weight: .semibold))
+            .foregroundColor(Color.dmText).multilineTextAlignment(.leading)
+        }
+        Spacer()
+        VStack(alignment: .trailing, spacing: 1) {
+          Text("单价").font(.system(size: 12)).foregroundColor(.secondary)
+          Text(String(format: "¥%.2f", price)).font(.system(size: 16, weight: .semibold)).foregroundColor(Color.dmText)
+          Text(m["unit"]?.s ?? "").font(.system(size: 12)).foregroundColor(.secondary)
+        }
+      }
+      if !(m["spec"]?.s ?? "").isEmpty {
+        Text(m["spec"]?.s ?? "").font(.system(size: 14)).foregroundColor(.secondary)
+      }
+      Text("默认仓：\(s.whName(m["defaultWarehouseUuid"]?.s ?? "")) · 总库存：\(fmtQ(total))\(m["unit"]?.s ?? "")")
+        .font(.system(size: 14)).foregroundColor(.secondary)
+      if !(m["location"]?.s ?? "").isEmpty {
+        Text("位置：\(m["location"]?.s ?? "")").font(.system(size: 14)).foregroundColor(.secondary)
+      }
+      HStack(spacing: 12) {
+        NavigationLink(destination: BizFormView("OUT", presetMat: m)) {
+          Text("办理").foregroundColor(Color.dmBlue)
+            .padding(.horizontal, 22).padding(.vertical, 9)
+            .background(Color.dmLight).cornerRadius(8)
+        }
+        Button("编辑") { editMat = m }.buttonStyle(.plain).foregroundColor(Color.dmBlue)
+          .padding(.horizontal, 22).padding(.vertical, 9)
+          .background(Color.dmLight).cornerRadius(8)
+        Button("删除") { deleteMat = m }.buttonStyle(.plain).foregroundColor(Color.dmRed)
+          .padding(.horizontal, 22).padding(.vertical, 9)
+          .background(Color.dmRed.opacity(0.12)).cornerRadius(8)
+      }.padding(.top, 2)
+    }.dmCard()
+  }
+}
+
+struct WarehouseEditView: View {
+  @EnvironmentObject var s: Store
+  var wh: Row?
+  @Environment(\.dismiss) var dismiss
+  @State var name = ""
+  @State var note = ""
+  @State var msg = ""
+  var body: some View {
+    Form {
+      TextField("仓库名称（必填）", text: $name)
+      TextField("备注", text: $note)
+      Button(wh == nil ? "新增仓库" : "保存修改") {
+        if let e = s.saveWarehouse(uuid: wh?["uuid"]?.s, name: name, note: note) { msg = e }
+        else { dismiss() }
+      }.foregroundColor(Color.dmBlue)
+      if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(Color.dmRed) }
+    }.navigationTitle(wh == nil ? "新增仓库" : "编辑仓库")
+    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+    .onAppear {
+      if name.isEmpty, let w = wh {
+        name = w["name"]?.s ?? ""
+        note = w["note"]?.s ?? w["remark"]?.s ?? ""
+      }
+    }
+  }
+}
+
+struct MergeView: View {
+  @EnvironmentObject var s: Store
+  var auto: Bool
+  @State var sourceQ = ""
+  @State var targetQ = ""
+  @State var source: Row? = nil
+  @State var target: Row? = nil
+  @State var msg = ""
+  var body: some View {
+    List {
+      if auto {
+        let groups = dupGroups()
+        Section("同名档案（\(groups.count) 组）") {
+          ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
+            VStack(alignment: .leading, spacing: 4) {
+              Text(g.0).font(.headline)
+              ForEach(Array(g.1.enumerated()), id: \.offset) { _, m in
+                Text("· 规格 \(m["spec"]?.s ?? "未填") · 编码 \(m["code"]?.s ?? "")")
+                  .font(.caption).foregroundColor(.secondary)
+              }
+              Button("归并到第一条（台账一并转移）") {
+                var n = 0
+                for m in g.1.dropFirst() { s.mergeMaterial(from: m, into: g.1[0]); n += 1 }
+                msg = "已归并 \(n) 条档案，正在同步…"
+              }.font(.footnote).foregroundColor(Color.dmBlue)
+            }
+          }
+          if groups.isEmpty { Text("暂无同名重复档案").foregroundColor(.secondary) }
+        }
+      } else {
+        Section("源档案（将被合并删除）") { picker(q: $sourceQ, sel: $source) }
+        Section("目标档案（保留）") { picker(q: $targetQ, sel: $target) }
+        Button("执行合并（台账一并转移）") {
+          guard let a = source, let b = target, (a["uuid"]?.s ?? "") != (b["uuid"]?.s ?? "") else {
+            msg = "请选两个不同的档案"; return
+          }
+          s.mergeMaterial(from: a, into: b)
+          msg = "已合并，正在同步…"; source = nil
+        }.foregroundColor(Color.dmBlue)
+      }
+      if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(Color.dmBlue) }
+    }.navigationTitle(auto ? "重复档案归并" : "手动档案合并")
+  }
+  func dupGroups() -> [(String, [Row])] {
+    var map: [String:[Row]] = [:]
+    for m in s.materials { map[(m["name"]?.s ?? "").trimmingCharacters(in: .whitespaces), default: []].append(m) }
+    return map.filter { $0.value.count > 1 }.map { ($0.key, $0.value) }.sorted { $0.0 < $1.0 }
+  }
+  func picker(q: Binding<String>, sel: Binding<Row?>) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      TextField("搜索名称/规格", text: q)
+      if let m = sel.wrappedValue {
+        HStack {
+          Text("已选：\(m["name"]?.s ?? "")（\(m["spec"]?.s ?? "")）").bold()
+          Spacer(); Button("重选") { sel.wrappedValue = nil }
+        }
+      } else if !q.wrappedValue.isEmpty {
+        ForEach(Array(s.materials.filter {
+          ($0["name"]?.s ?? "").localizedCaseInsensitiveContains(q.wrappedValue)
+            || ($0["spec"]?.s ?? "").localizedCaseInsensitiveContains(q.wrappedValue)
+        }.prefix(15).enumerated()), id: \.offset) { _, m in
+          Button("\(m["name"]?.s ?? "")（\(m["spec"]?.s ?? "")）") { sel.wrappedValue = m }
+        }
+      }
+    }
+  }
+}
+
+// ---------- 编辑物资（多规格行，照安卓弹窗） ----------
+struct SpecRow: Identifiable {
+  var id = UUID()
+  var uuid = ""
+  var spec = ""
+  var unit = ""
+  var code = ""
+  var price = ""
+  var location = ""
+  var isDefault = false
+  var warn = ""
+  var wh = ""
+}
+struct MaterialEditView: View {
+  @EnvironmentObject var s: Store
+  var mat: Row?
+  @Environment(\.dismiss) var dismiss
+  @State var name = ""
+  @State var category = ""
+  @State var nameEn = ""
+  @State var rows: [SpecRow] = []
+  @State var msg = ""
+  @State var loaded = false
+  var body: some View {
+    let cells = s.stockCells()
+    let stock = mat.map { s.totalStock($0["uuid"]?.s ?? "", cells: cells) } ?? 0
+    Form {
+      Section("物资档案") {
+        TextField("名称（必填）", text: $name)
+        TextField("分类", text: $category)
+        TextField("英文名", text: $nameEn).autocapitalization(.none)
+      }
+      ForEach(Array(rows.enumerated()), id: \.element.id) { idx, _ in
+        Section {
+          HStack {
+            VStack(alignment: .leading, spacing: 2) {
+              Text("规格").font(.caption).foregroundColor(.secondary)
+              TextField("规格", text: $rows[idx].spec)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+              Text("单位").font(.caption).foregroundColor(.secondary)
+              TextField("单位", text: $rows[idx].unit)
+            }.frame(width: 90)
+            Button { if rows.count > 1 { rows.remove(at: idx) } } label: {
+              Text("✕").font(.title3).foregroundColor(Color.dmRed)
+            }.buttonStyle(.plain)
+          }
+          HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text("编码").font(.caption).foregroundColor(.secondary)
+              TextField("可空", text: $rows[idx].code).autocapitalization(.none)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+              Text("单价").font(.caption).foregroundColor(.secondary)
+              TextField("0.0", text: $rows[idx].price).keyboardType(.decimalPad)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+              Text("位置").font(.caption).foregroundColor(.secondary)
+              TextField("位置", text: $rows[idx].location)
+            }
+          }
+          HStack(spacing: 10) {
+            Button {
+              for i in rows.indices { rows[i].isDefault = (i == idx) }
+            } label: {
+              HStack(spacing: 4) {
+                Text(rows[idx].isDefault ? "◉" : "○").foregroundColor(rows[idx].isDefault ? Color.dmBlue : .secondary)
+                Text("★默认").foregroundColor(Color.dmText)
+              }
+            }.buttonStyle(.plain)
+            Text("库存 \(fmtQ(stock)) \(rows[idx].unit)").font(.caption).foregroundColor(.secondary)
+            Text("预警值").font(.caption).foregroundColor(.secondary)
+            TextField("0=不预警", text: $rows[idx].warn).keyboardType(.decimalPad).frame(width: 90)
+          }
+          Picker("仓库", selection: $rows[idx].wh) {
+            Text("未设置（随档案默认仓）").tag("")
+            ForEach(Array(s.warehouses.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }.enumerated()), id: \.offset) { _, w in
+              Text(w["name"]?.s ?? "").tag(w["uuid"]?.s ?? "")
+            }
+          }
+        }
+      }
+      Button("+ 新增规格行") {
+        rows.append(SpecRow(unit: rows.first?.unit ?? "", wh: rows.first?.wh ?? ""))
+      }.foregroundColor(Color.dmBlue)
+      if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(Color.dmRed) }
+    }
+    .navigationTitle(mat == nil ? "新增物资" : "编辑物资")
+    .toolbar {
+      ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+      ToolbarItem(placement: .confirmationAction) { Button("保存") { save() } }
+    }
+    .onAppear { load() }
+  }
+  func load() {
+    guard !loaded else { return }
+    loaded = true
+    guard let m = mat else { rows = [SpecRow(isDefault: true)]; return }
+    name = m["name"]?.s ?? ""; category = m["category"]?.s ?? ""; nameEn = m["nameEn"]?.s ?? ""
+    let specs = (s.collections["specs"] ?? []).filter { $0["materialUuid"]?.s == m["uuid"]?.s }
+    if specs.isEmpty {
+      rows = [SpecRow(spec: m["spec"]?.s ?? "", unit: m["unit"]?.s ?? "", code: m["code"]?.s ?? "",
+                      price: fmtQ(m["price"]?.n ?? m["unitPrice"]?.n ?? 0),
+                      location: m["location"]?.s ?? "", isDefault: true,
+                      warn: fmtQ(m["warnQty"]?.n ?? 0), wh: m["defaultWarehouseUuid"]?.s ?? "")]
+    } else {
+      rows = specs.map { sp in
+        SpecRow(uuid: sp["uuid"]?.s ?? "", spec: sp["spec"]?.s ?? sp["name"]?.s ?? "",
+                unit: sp["unit"]?.s ?? m["unit"]?.s ?? "", code: sp["code"]?.s ?? "",
+                price: fmtQ(sp["price"]?.n ?? sp["unitPrice"]?.n ?? 0),
+                location: sp["location"]?.s ?? "",
+                isDefault: sp["isDefault"] == .bool(true) || sp["default"] == .bool(true),
+                warn: fmtQ(sp["warnQty"]?.n ?? sp["warn"]?.n ?? 0),
+                wh: sp["warehouseUuid"]?.s ?? sp["defaultWarehouseUuid"]?.s ?? "")
+      }
+      if !rows.contains(where: { $0.isDefault }) { rows[0].isDefault = true }
+    }
+  }
+  func save() {
+    if let e = s.saveMaterialFull(uuid: mat?["uuid"]?.s, name: name, category: category,
+                                  nameEn: nameEn, rows: rows) {
+      msg = e
+    } else { dismiss() }
+  }
+}
+
+
+// ---------- 设置（照安卓截图顺序文案） ----------
+struct SettingsView: View {
+  @EnvironmentObject var s: Store
+  @AppStorage("dmProject") var project = "Wwk Boram Airport"
+  @AppStorage("dmPerson") var person = "徐维明"
+  @AppStorage("dmShowSearch") var showSearch = false
+  @AppStorage("dmTheme") var theme = "现版蓝"
+  @AppStorage("dmPushApp") var pushApp = true
+  @AppStorage("dmPushMail") var pushMail = true
+  @State var note = ""
+  @State var saved = ""
+  let langs = ["繁體中文", "English", "日本語", "한국어", "Tiếng Việt", "ไทย", "Français", "Deutsch", "Русский"]
+  var body: some View {
+    VStack(spacing: 0) {
+      SubBar(title: "设置")
+      ScrollView {
+        VStack(spacing: 12) {
+          VStack(alignment: .leading, spacing: 10) {
+            Text("🌐 语言 / Language").font(.headline).foregroundColor(Color.dmText)
+            Text("切换语言后即时生效；非内置语言包将从服务器在线下载并缓存到本机。")
+              .font(.system(size: 13)).foregroundColor(.secondary)
+            Text("简体中文（内置）").foregroundColor(.white)
+              .frame(maxWidth: .infinity).padding(.vertical, 12)
+              .background(Color.dmBlue).cornerRadius(10)
+            ForEach(langs, id: \.self) { l in
+              Button { note = "「\(l)」语言包 iOS 版暂未接入，当前为简体中文（内置）" } label: {
+                outlineBtn("\(l)（在线下载）")
+              }
+            }
+          }.dmCard()
+          VStack(alignment: .leading, spacing: 10) {
+            Text("🎨 外观").font(.headline).foregroundColor(Color.dmText)
+            NavigationLink(destination: ThemeView(theme: $theme)) {
+              outlineBtn("🎨 界面主题（当前：\(theme)）›")
+            }
+            Text("四套内置主题（现版蓝 / 工地橙 / 深海军 / 阳光大字）随时切换；还可下载更多主题包（樱花粉 / 森林绿 / 夜班深色 / 卡其沙漠），只存本机。")
+              .font(.system(size: 13)).foregroundColor(.secondary)
+          }.dmCard()
+          VStack(alignment: .leading, spacing: 10) {
+            Text("🔒 隐私与安全").font(.headline).foregroundColor(Color.dmText)
+            NavigationLink(destination: PrivacyLockView()) {
+              outlineBtn("🔒 隐私锁（数字密码 / 手势 / 人脸）›")
+            }
+          }.dmCard()
+          VStack(alignment: .leading, spacing: 10) {
+            Text("☁️ 数据安全").font(.headline).foregroundColor(Color.dmText)
+            NavigationLink(destination: DataMgmtView()) {
+              outlineBtn("🗂️ 数据管理（导出 / 导入 / 备份还原）›")
+            }
+            Button { note = "当前版本 11.93，与安卓版一致；iOS 新包由管理员发布后安装" } label: {
+              outlineBtn("🔄 检查新版本")
+            }
+            NavigationLink(destination: MailBackupView()) { outlineBtn("✉️ 邮件备份设置") }
+            NavigationLink(destination: RecipientUnitView()) { outlineBtn("👤 领用人单位对照") }
+          }.dmCard()
+          VStack(alignment: .leading, spacing: 10) {
+            Text("☁️ 云端任务密钥（API Key）").font(.headline).foregroundColor(Color.dmText)
+            Text("给云端任务发一把独立密钥：它把送货单识别好后投递到云端，你在「入库 → 云端待入库」里过一眼确认再入库。密钥与登录状态互不干扰，可随时停用；明文只在生成时显示一次。")
+              .font(.system(size: 13)).foregroundColor(.secondary)
+            NavigationLink(destination: IntakeKeyView()) {
+              outlineBtn("🔑 管理密钥（给送货单自动入库用）›")
+            }
+            NavigationLink(destination: IntakeGuideView()) {
+              outlineBtn("📖 第三方接入教程（可复制发给对方）›")
+            }
+            NavigationLink(destination: IntakeView()) {
+              outlineBtn("☁️ 云端待入库")
+            }
+          }.dmCard()
+          VStack(alignment: .leading, spacing: 10) {
+            Text("🔔 库存预警推送").font(.headline).foregroundColor(Color.dmText)
+            Text("每日体检重扫发现低库存/缺货时推送（不再经助手对话提醒）。两通道各自按天去重，无预警不推；开关只存本机。")
+              .font(.system(size: 13)).foregroundColor(.secondary)
+            Toggle("App 通知推送", isOn: $pushApp)
+            Toggle("邮件推送（发到邮件备份的收件邮箱，默认 x@vi.gs）", isOn: $pushMail)
+            Text("iOS 版推送通道暂未接入，开关只存本机；低库存可在仪表盘/库存预警物资查询中查看。")
+              .font(.system(size: 12)).foregroundColor(.secondary)
+          }.dmCard()
+          VStack(alignment: .leading, spacing: 10) {
+            Text("ℹ️ 关于我们").font(.headline).foregroundColor(Color.dmText)
+            NavigationLink(destination: AboutView()) {
+              outlineBtn("产品介绍 / 大明产品 / 微信 ›")
+            }
+          }.dmCard()
+          VStack(alignment: .leading, spacing: 12) {
+            Text("⚙️ 基础设置").font(.headline).foregroundColor(Color.dmText)
+            TextField("项目", text: $project).textFieldStyle(.roundedBorder)
+            TextField("姓名", text: $person).textFieldStyle(.roundedBorder)
+            Toggle("物资档案显示搜索/扫码框", isOn: $showSearch)
+            HStack {
+              Button("保存") { saved = "已保存（只存本机）" }
+                .foregroundColor(.white).padding(.horizontal, 26).padding(.vertical, 10)
+                .background(Color.dmBlue).cornerRadius(8)
+              if !saved.isEmpty { Text(saved).font(.footnote).foregroundColor(Color.dmGreen) }
+            }
+          }.dmCard()
+          if !note.isEmpty {
+            Text(note).font(.footnote).foregroundColor(Color.dmBlue).dmCard()
+          }
+        }.padding(12)
+      }.background(Color.dmBg)
+    }.navigationBarHidden(true)
+  }
+}
+struct ThemeView: View {
+  @Binding var theme: String
+  var body: some View {
+    List {
+      ForEach(["现版蓝", "工地橙", "深海军", "阳光大字"], id: \.self) { t in
+        Button { theme = t } label: {
+          HStack {
+            Text(t).foregroundColor(Color.dmText)
+            Spacer()
+            if theme == t { Text("✓ 当前").foregroundColor(Color.dmBlue) }
+          }
+        }
+      }
+      Section {
+        Text("更多主题包（樱花粉 / 森林绿 / 夜班深色 / 卡其沙漠）iOS 版暂未接入下载；已选主题只存本机，顶栏配色即时生效。")
+          .font(.footnote).foregroundColor(.secondary)
+      }
+    }.navigationTitle("界面主题")
+  }
+}
+struct PrivacyLockView: View {
+  @AppStorage("dmPrivacyLock") var enabled = false
+  @State var pin = ""
+  @State var msg = ""
+  var body: some View {
+    Form {
+      Toggle("启用隐私锁（数字密码）", isOn: $enabled)
+      SecureField("设置数字密码", text: $pin).keyboardType(.numberPad)
+      Button("保存密码") {
+        guard pin.count >= 4 else { msg = "密码至少4位"; return }
+        UserDefaults.standard.set(pin, forKey: "dmPrivacyPin")
+        msg = "已保存，下次打开 App 需输入密码解锁"
+      }
+      Text("手势 / 人脸 iOS 版暂未接入；数字密码可用，只存本机。忘记密码需联系管理员处理。")
+        .font(.footnote).foregroundColor(.secondary)
+      if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(Color.dmBlue) }
+    }.navigationTitle("隐私锁")
+  }
+}
+struct MailBackupView: View {
+  @AppStorage("dmMailBackup") var mail = "x@vi.gs"
+  @State var saved = ""
+  var body: some View {
+    Form {
+      TextField("收件邮箱", text: $mail).autocapitalization(.none).keyboardType(.emailAddress)
+      Button("保存") { saved = "已保存（只存本机）" }
+      Text("iOS 版邮件发信通道暂未接入；备份文件请在数据管理中导出后用系统分享发送。")
+        .font(.footnote).foregroundColor(.secondary)
+      if !saved.isEmpty { Text(saved).font(.footnote).foregroundColor(Color.dmGreen) }
+    }.navigationTitle("邮件备份设置")
+  }
+}
+struct RecipientUnitView: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    var map: [String:Set<String>] = [:]
+    for r in s.records {
+      let who = (r["recipient"]?.s ?? "").trimmingCharacters(in: .whitespaces)
+      let unit = (r["recipientUnit"]?.s ?? "").trimmingCharacters(in: .whitespaces)
+      if !who.isEmpty { map[who, default: []].insert(unit) }
+    }
+    let list = map.sorted { $0.key < $1.key }
+    List {
+      ForEach(Array(list.enumerated()), id: \.offset) { _, pair in
+        HStack {
+          Text(pair.key).font(.headline)
+          Spacer()
+          Text(pair.value.filter { !$0.isEmpty }.sorted().joined(separator: "、").isEmpty
+               ? "（未填单位）" : pair.value.filter { !$0.isEmpty }.sorted().joined(separator: "、"))
+            .foregroundColor(.secondary)
+        }
+      }
+      if list.isEmpty { Text("暂无领用人记录").foregroundColor(.secondary) }
+    }.navigationTitle("领用人单位对照")
+  }
+}
+struct IntakeKeyView: View {
+  @EnvironmentObject var s: Store
+  @State var msg = "正在从云端读取密钥状态…"
+  var body: some View {
+    List {
+      Text(msg).font(.footnote).foregroundColor(.secondary)
+      NavigationLink("☁️ 云端待入库") { IntakeView() }
+      Text("密钥明文只在生成时显示一次；iOS 版暂未接入密钥生成/停用，请在安卓版或网页版「设置 → 云端任务密钥」中管理。")
+        .font(.footnote).foregroundColor(.secondary)
+    }.navigationTitle("管理密钥")
+    .task {
+      if let j = await s.cloudGet("/api/intake/keys") {
+        let n = (j.o["data"]?.o["list"]?.a ?? j.o["data"]?.a ?? []).count
+        msg = "云端密钥 \(n) 把（明文不在此显示）"
+      } else {
+        msg = "云端密钥状态读取失败（接口未开放或网络异常）"
+      }
+    }
+  }
+}
+struct IntakeGuideView: View {
+  @State var copied = false
+  let text = """
+  大明智仓管家 · 第三方接入教程
+  1. 管理员在「设置 → 云端任务密钥」生成一把密钥（明文只显示一次）。
+  2. 第三方把送货单识别结果按约定格式投递到云端待入库接口，并带上该密钥。
+  3. 管理员在 App「入库 → 云端待入库」核对单据，确认后再入库。
+  密钥与登录状态互不干扰，可随时停用；请勿把密钥发到公开渠道。
+  """
+  var body: some View {
+    Form {
+      Text(text).font(.system(size: 14))
+      Button(copied ? "已复制" : "复制教程（发给对方）") {
+        UIPasteboard.general.string = text
+        copied = true
+      }
+    }.navigationTitle("第三方接入教程")
+  }
+}
+struct AboutView: View {
+  var body: some View {
+    List {
+      Section("大明智仓管家 v11.93") {
+        Text("物资档案、仓库档案、出入库点验、调拨、废旧处理、工具借还、药品领用、库存盘点、台账查询与多端云同步，与安卓版同一云端数据。")
+          .font(.system(size: 14))
+      }
+      Section("联系我们") {
+        Text("📞 18571090000")
+        Text("微信：nftscj")
+      }
+    }.navigationTitle("关于我们")
+  }
+}
+
+// ---------- 数据管理（照安卓截图按钮清单） ----------
+struct DataMgmtView: View {
+  @EnvironmentObject var s: Store
+  @State var shareURL: URL? = nil
+  @State var showImport = false
+  @State var msg = ""
+  var body: some View {
+    VStack(spacing: 0) {
+      SubBar(title: "数据管理")
+      ScrollView {
+        VStack(spacing: 10) {
+          Text("数据 · 导出导入 / 备份还原").foregroundColor(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          btn("导出数据（JSON，可导入IOS）") { shareURL = s.writeTemp("zhicang-data.json", s.exportJSON()) }
+          btn("导出表格（EXCEL · 含库存预警）") { shareURL = stockFile() }
+          btn("导出全部数据（EXCEL · 6 表）") { shareURL = allTablesFile() }
+          btn("🔄 数据同步（多端）") {
+            Task { await s.syncMerge(); msg = s.msg }
+          }
+          btn("导入数据（JSON，覆盖）") { showImport = true }
+          btn("备份数据库（.DB，仅本机）") { shareURL = s.writeTemp("zhicang.db", s.exportJSON()) }
+          btn("还原数据库（从备份）") { showImport = true }
+          btn("生成日报（台账 EXCEL）") { shareURL = reportFile(days: 1, name: "日报") }
+          btn("生成周报（台账 EXCEL）") { shareURL = reportFile(days: 7, name: "周报") }
+          btn("生成月报（台账 EXCEL）") { shareURL = reportFile(days: 30, name: "月报") }
+          btn("导出报废数据（CSV）") { shareURL = scrapFile() }
+          btn("📄 导出盘点表（PDF · 可打印）") { shareURL = stocktakePDF() }
+          btn("导出可视化报表（HTML 图表）") { shareURL = htmlReport() }
+          navBtn("回收站", RecycleView())
+          navBtn("操作日志", OpLogView())
+          navBtn("📊 库存分析（呆滞物资 / 报废率）", StockAnalysisView())
+          btn("🔧 按台账重建库存（校正错位）") {
+            let cells = s.stockCells()
+            let total = s.materials.reduce(0.0) { $0 + s.totalStock($0["uuid"]?.s ?? "", cells: cells) }
+            msg = "已按台账重演库存：物资 \(s.materials.count) 种，库存总量 \(fmtQ(total))（库存本就由台账实时推导）"
+          }
+          navBtn("🔍 库存对账（台账 ↔ 库存核验）", StockCheckView())
+          navBtn("🩺 数据体检（每日9点自动）", DataHealthView())
+          navBtn("👤 用户管理（新增 / 授权 / 封禁 / 权限）", UserAdminView())
+          btn("📤 同步物资档案到搜索站（SO.VI.GS）") {
+            Task {
+              let (ok, m) = await s.cloudPost2("/api/catalog/sync", .obj([:]))
+              msg = ok ? "已同步到搜索站" : "同步失败：" + (m.isEmpty ? "接口未开放，请在安卓/网页版执行" : m)
+            }
+          }
+          navBtn("🗝 修改我的密码（云端账号）", ResetPwView(name: s.user))
+          btn("↩️ 退出登录（当前：\(s.user.uppercased())）") { s.logout() }
+          if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(Color.dmBlue) }
+          Text("说明：iOS 版导出/备份文件通过系统分享保存到「文件」App 或发送给电脑/微信；导入请选择此前导出的 JSON/备份文件，导入会覆盖本机数据并同步到云端。")
+            .font(.system(size: 13)).foregroundColor(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+        }.padding(12)
+      }.background(Color.dmBg)
+    }.navigationBarHidden(true)
+    .sheet(item: $shareURL) { url in ShareSheet(url: url) }
+    .fileImporter(isPresented: $showImport, allowedContentTypes: [.json, .data]) { result in
+      if case .success(let url) = result {
+        msg = s.importJSONFile(url) ?? "导入成功，正在同步…"
+      }
+    }
+  }
+  func btn(_ t: String, _ act: @escaping () -> Void) -> some View {
+    Button(action: act) { grayBtn(t) }
+  }
+  func navBtn<D: View>(_ t: String, _ dest: D) -> some View {
+    NavigationLink(destination: dest) { grayBtn(t) }
+  }
+  func tsv(_ rows: [[String]]) -> String {
+    rows.map { $0.map { $0.replacingOccurrences(of: "\t", with: " ") }.joined(separator: "\t") }
+      .joined(separator: "\r\n")
+  }
+  func stockFile() -> URL {
+    let cells = s.stockCells()
+    var rows = [["物资", "规格", "单位", "编码", "分类", "默认仓", "位置", "实时库存", "预警值", "单价"]]
+    for m in s.materials.sorted(by: { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }) {
+      rows.append([m["name"]?.s ?? "", m["spec"]?.s ?? "", m["unit"]?.s ?? "", m["code"]?.s ?? "",
+                   m["category"]?.s ?? "", s.whName(m["defaultWarehouseUuid"]?.s ?? ""),
+                   m["location"]?.s ?? "", fmtQ(s.totalStock(m["uuid"]?.s ?? "", cells: cells)),
+                   fmtQ(m["warnQty"]?.n ?? 0), fmtQ(m["price"]?.n ?? m["unitPrice"]?.n ?? 0)])
+    }
+    return s.writeTemp("库存表含预警.xls", tsv(rows))
+  }
+  func ledgerRows(since: Double) -> [[String]] {
+    var rows = [["类型", "物资", "规格", "单位", "数量", "领用人", "领用单位", "经手人", "事由", "备注", "时间"]]
+    for r in s.records.filter({ ($0["ts"]?.n ?? 0) >= since }).sorted(by: { ($0["ts"]?.n ?? 0) > ($1["ts"]?.n ?? 0) }) {
+      rows.append([typeName(r["type"]?.s ?? ""), r["materialName"]?.s ?? "", r["materialSpec"]?.s ?? "",
+                   r["materialUnit"]?.s ?? "", fmtQ(r["qty"]?.n ?? 0), r["recipient"]?.s ?? "",
+                   r["recipientUnit"]?.s ?? "", r["operator"]?.s ?? "", r["reason"]?.s ?? "",
+                   r["note"]?.s ?? "", fmtDate(r["ts"]?.n ?? 0)])
+    }
+    return rows
+  }
+  func reportFile(days: Double, name: String) -> URL {
+    s.writeTemp("\(name)台账.xls", tsv(ledgerRows(since: Date().timeIntervalSince1970 * 1000 - days * 86400000)))
+  }
+  func scrapFile() -> URL {
+    var rows = [["物资", "规格", "单位", "报废数量", "经手人", "事由", "时间"]]
+    for r in s.records.filter({ ($0["type"]?.s ?? "") == "SCRAP" }).sorted(by: { ($0["ts"]?.n ?? 0) > ($1["ts"]?.n ?? 0) }) {
+      rows.append([r["materialName"]?.s ?? "", r["materialSpec"]?.s ?? "", r["materialUnit"]?.s ?? "",
+                   fmtQ(r["qty"]?.n ?? 0), r["operator"]?.s ?? "", r["reason"]?.s ?? "", fmtDate(r["ts"]?.n ?? 0)])
+    }
+    return s.writeTemp("报废数据.csv", rows.map { $0.joined(separator: ",") }.joined(separator: "\r\n"))
+  }
+  func allTablesFile() -> URL {
+    var parts: [String] = []
+    parts.append("【物资档案】\r\n" + tsv([["名称", "规格", "单位", "编码", "分类", "位置", "预警值"]] +
+      s.materials.map { [$0["name"]?.s ?? "", $0["spec"]?.s ?? "", $0["unit"]?.s ?? "", $0["code"]?.s ?? "",
+                         $0["category"]?.s ?? "", $0["location"]?.s ?? "", fmtQ($0["warnQty"]?.n ?? 0)] }))
+    parts.append("【仓库档案】\r\n" + tsv([["名称", "备注"]] +
+      s.warehouses.map { [$0["name"]?.s ?? "", $0["note"]?.s ?? $0["remark"]?.s ?? ""] }))
+    parts.append("【台账】\r\n" + tsv(ledgerRows(since: 0)))
+    parts.append("【库存】\r\n" + (try? String(contentsOf: stockFile(), encoding: .utf8))!)
+    parts.append("【备忘录】\r\n" + tsv([["内容", "更新时间"]] +
+      s.memos.map { [memoPlain($0["content"]?.s ?? ""), fmtDate($0["updatedAt"]?.n ?? 0)] }))
+    parts.append("【调整历史】\r\n" + tsv([["物资", "类型", "数量", "事由", "时间"]] +
+      (s.collections["adjusts"] ?? []).map { [$0["materialName"]?.s ?? "", $0["type"]?.s ?? "",
+        fmtQ($0["qty"]?.n ?? 0), $0["reason"]?.s ?? "", fmtDate($0["ts"]?.n ?? 0)] }))
+    return s.writeTemp("全部数据6表.xls", parts.joined(separator: "\r\n\r\n"))
+  }
+  func stocktakePDF() -> URL {
+    let cells = s.stockCells()
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("盘点表.pdf")
+    let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842))
+    try? renderer.writePDF(to: url) { ctx in
+      var y: CGFloat = 40
+      ctx.beginPage()
+      let title = "大明智仓管家 · 盘点表（\(fmtDate(Date().timeIntervalSince1970 * 1000))）"
+      title.draw(at: CGPoint(x: 40, y: y), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 16)])
+      y += 30
+      for m in s.materials.sorted(by: { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }).prefix(400) {
+        if y > 800 { ctx.beginPage(); y = 40 }
+        let line = "\(m["name"]?.s ?? "")  \(m["spec"]?.s ?? "")  系统数 \(fmtQ(s.totalStock(m["uuid"]?.s ?? "", cells: cells)))\(m["unit"]?.s ?? "")  实点数 ______"
+        line.draw(at: CGPoint(x: 40, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: 11)])
+        y += 18
+      }
+    }
+    return url
+  }
+  func htmlReport() -> URL {
+    let cells = s.stockCells()
+    let total = s.materials.reduce(0.0) { $0 + s.totalStock($0["uuid"]?.s ?? "", cells: cells) }
+    let low = s.materials.filter { s.totalStock($0["uuid"]?.s ?? "", cells: cells) <= ($0["warnQty"]?.n ?? 0) }.count
+    let html = """
+    <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+    <title>大明智仓管家可视化报表</title></head>
+    <body style="font-family:sans-serif;padding:20px">
+    <h2>大明智仓管家 · 可视化报表</h2>
+    <p>生成时间：\(fmtDate(Date().timeIntervalSince1970 * 1000))</p>
+    <p>物资种类：\(s.materials.count)　仓库：\(s.warehouses.count)　台账：\(s.records.count) 条</p>
+    <p>库存总量：\(fmtQ(total))　低库存预警：\(low) 种</p>
+    </body></html>
+    """
+    return s.writeTemp("可视化报表.html", html)
+  }
+}
+struct RecycleView: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let items = s.tombstones.flatMap { coll, m in m.map { (coll, $0.key, $0.value) } }
+      .sorted { $0.2 > $1.2 }
+    List {
+      ForEach(Array(items.prefix(200).enumerated()), id: \.offset) { _, it in
+        VStack(alignment: .leading, spacing: 2) {
+          Text("\(it.0) · \(it.1)").font(.caption)
+          Text("删除于 \(fmtDate(it.2))").font(.caption).foregroundColor(.secondary)
+        }
+      }
+      if items.isEmpty { Text("回收站为空").foregroundColor(.secondary) }
+      Section {
+        Text("删除记录以墓碑形式同步到云端；iOS 版暂不支持恢复，如需恢复请联系管理员。")
+          .font(.footnote).foregroundColor(.secondary)
+      }
+    }.navigationTitle("回收站 (\(items.count))")
+  }
+}
+struct OpLogView: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let list = s.records.sorted { ($0["ts"]?.n ?? 0) > ($1["ts"]?.n ?? 0) }
+    List {
+      ForEach(Array(list.prefix(200).enumerated()), id: \.offset) { _, r in
+        VStack(alignment: .leading, spacing: 2) {
+          Text("\(typeName(r["type"]?.s ?? "")) · \(r["materialName"]?.s ?? "") \(fmtQ(r["qty"]?.n ?? 0))\(r["materialUnit"]?.s ?? "")")
+            .font(.headline)
+          Text("\(fmtDate(r["ts"]?.n ?? 0)) · 经手人 \(r["operator"]?.s ?? "") · \(r["reason"]?.s ?? "")")
+            .font(.caption).foregroundColor(.secondary)
+        }
+      }
+      if list.isEmpty { Text("暂无操作日志").foregroundColor(.secondary) }
+    }.navigationTitle("操作日志")
+  }
+}
+struct StockAnalysisView: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let cells = s.stockCells()
+    let since = Date().timeIntervalSince1970 * 1000 - 90 * 86400000
+    let stale = s.materials.filter { m in
+      s.totalStock(m["uuid"]?.s ?? "", cells: cells) > 0
+        && !s.records.contains { $0["materialUuid"]?.s == m["uuid"]?.s && ($0["ts"]?.n ?? 0) >= since }
+    }.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }
+    let scrapQty = s.records.filter { ($0["type"]?.s ?? "") == "SCRAP" }.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }
+    let inQty = s.records.filter { ($0["type"]?.s ?? "") == "IN" }.reduce(0.0) { $0 + ($1["qty"]?.n ?? 0) }
+    List {
+      Section("报废率") {
+        HStack { Text("报废总量"); Spacer(); Text(fmtQ(scrapQty)) }
+        HStack { Text("入库总量"); Spacer(); Text(fmtQ(inQty)) }
+        HStack { Text("报废率"); Spacer()
+          Text(inQty > 0 ? String(format: "%.2f%%", scrapQty / inQty * 100) : "—") }
+      }
+      Section("呆滞物资（90天无出入库且有库存，\(stale.count) 种）") {
+        ForEach(Array(stale.prefix(100).enumerated()), id: \.offset) { _, m in
+          HStack {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(m["name"]?.s ?? "").font(.headline)
+              Text(m["spec"]?.s ?? "").font(.caption).foregroundColor(.secondary)
+            }
+            Spacer()
+            Text(fmtQ(s.totalStock(m["uuid"]?.s ?? "", cells: cells)) + (m["unit"]?.s ?? ""))
+          }
+        }
+        if stale.isEmpty { Text("暂无呆滞物资").foregroundColor(Color.dmGreen) }
+      }
+    }.navigationTitle("库存分析")
+  }
+}
+struct StockCheckView: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let cells = s.stockCells()
+    List {
+      Section("库存对账（台账 ↔ 库存核验）") {
+        Text("库存由台账实时重演推导（入库加、出库/报废减、调拨转移、盘点定格），下表为重演结果与档案预警对照。")
+          .font(.footnote).foregroundColor(.secondary)
+        HStack { Text("物资种类"); Spacer(); Text("\(s.materials.count)") }
+        HStack { Text("台账条数"); Spacer(); Text("\(s.records.count)") }
+        HStack { Text("库存总量"); Spacer()
+          Text(fmtQ(s.materials.reduce(0.0) { $0 + s.totalStock($0["uuid"]?.s ?? "", cells: cells) })) }
+        HStack { Text("零库存"); Spacer()
+          Text("\(s.materials.filter { s.totalStock($0["uuid"]?.s ?? "", cells: cells) <= 0 }.count) 种") }
+      }
+    }.navigationTitle("库存对账")
+  }
+}
+struct DataHealthView: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let cells = s.stockCells()
+    var seen: [String:Int] = [:]
+    for m in s.materials {
+      seen[(m["name"]?.s ?? "") + "|" + (m["spec"]?.s ?? ""), default: 0] += 1
+    }
+    let dup = seen.filter { $0.value > 1 }.count
+    let noWh = s.materials.filter { ($0["defaultWarehouseUuid"]?.s ?? "").isEmpty }.count
+    let low = s.materials.filter { s.totalStock($0["uuid"]?.s ?? "", cells: cells) <= ($0["warnQty"]?.n ?? 0) }.count
+    List {
+      Section("🩺 数据体检") {
+        row("物资档案", "\(s.materials.count) 种")
+        row("仓库档案", "\(s.warehouses.count) 个")
+        row("台账记录", "\(s.records.count) 条")
+        row("同名同规格重复", "\(dup) 组", dup > 0)
+        row("未设默认仓", "\(noWh) 种", noWh > 0)
+        row("低库存预警", "\(low) 种", low > 0)
+        row("上次同步", s.lastSync > 0 ? fmtDate(s.lastSync) : "未同步")
+      }
+      Section {
+        Text("安卓版每日9点自动体检；iOS 版打开本页即时体检，口径一致。")
+          .font(.footnote).foregroundColor(.secondary)
+      }
+    }.navigationTitle("数据体检")
+  }
+  func row(_ k: String, _ v: String, _ bad: Bool = false) -> some View {
+    HStack { Text(k); Spacer(); Text(v).foregroundColor(bad ? Color.dmRed : Color.dmText) }
+  }
+}
+
+// ---------- Store 扩展：仓库/规格/合并/导入导出 ----------
+extension Store {
+  func saveWarehouse(uuid: String?, name: String, note: String) -> String? {
+    let n = name.trimmingCharacters(in: .whitespaces)
+    guard !n.isEmpty else { return "仓库名称不能为空" }
+    let now = Date().timeIntervalSince1970 * 1000
+    var ws = warehouses
+    if let uuid, let i = ws.firstIndex(where: { $0["uuid"]?.s == uuid }) {
+      ws[i]["name"] = .str(n); ws[i]["note"] = .str(note); ws[i]["remark"] = .str(note)
+      ws[i]["updatedAt"] = .num(now)
+    } else {
+      ws.append(["uuid": .str(UUID().uuidString.lowercased()), "name": .str(n),
+                 "note": .str(note), "remark": .str(note),
+                 "createdAt": .num(now), "updatedAt": .num(now)])
+    }
+    collections["warehouses"] = ws
+    save()
+    Task { await syncMerge() }
+    return nil
+  }
+  func deleteWarehouse(uuid: String) {
+    guard !uuid.isEmpty else { return }
+    let now = Date().timeIntervalSince1970 * 1000
+    var m = tombstones["warehouses"] ?? [:]; m[uuid] = now; tombstones["warehouses"] = m
+    collections["warehouses"] = warehouses.filter { $0["uuid"]?.s != uuid }
+    save()
+    Task { await syncMerge() }
+  }
+  func clearCodes() -> Int {
+    var ms = materials
+    var n = 0
+    let now = Date().timeIntervalSince1970 * 1000
+    for i in ms.indices where !(ms[i]["code"]?.s ?? "").isEmpty {
+      ms[i]["code"] = .str(""); ms[i]["updatedAt"] = .num(now); n += 1
+    }
+    collections["materials"] = ms
+    save()
+    Task { await syncMerge() }
+    return n
+  }
+  func mergeMaterial(from src: Row, into dst: Row) {
+    let srcId = src["uuid"]?.s ?? "", dstId = dst["uuid"]?.s ?? ""
+    guard !srcId.isEmpty, !dstId.isEmpty, srcId != dstId else { return }
+    let now = Date().timeIntervalSince1970 * 1000
+    var recs = records
+    for i in recs.indices where recs[i]["materialUuid"]?.s == srcId {
+      recs[i]["materialUuid"] = .str(dstId)
+      recs[i]["materialName"] = .str(dst["name"]?.s ?? "")
+      recs[i]["updatedAt"] = .num(now)
+    }
+    collections["records"] = recs
+    var specs = collections["specs"] ?? []
+    for i in specs.indices where specs[i]["materialUuid"]?.s == srcId {
+      specs[i]["materialUuid"] = .str(dstId); specs[i]["updatedAt"] = .num(now)
+    }
+    collections["specs"] = specs
+    var m = tombstones["materials"] ?? [:]; m[srcId] = now; tombstones["materials"] = m
+    collections["materials"] = materials.filter { $0["uuid"]?.s != srcId }
+    save()
+    Task { await syncMerge() }
+  }
+  func saveMaterialFull(uuid: String?, name: String, category: String, nameEn: String,
+                        rows: [SpecRow]) -> String? {
+    let n = name.trimmingCharacters(in: .whitespaces)
+    guard !n.isEmpty else { return "物资名称不能为空" }
+    guard !rows.isEmpty else { return "至少保留一行规格" }
+    let def = rows.first { $0.isDefault } ?? rows[0]
+    let sp = def.spec.trimmingCharacters(in: .whitespaces)
+    if materials.contains(where: {
+      ($0["uuid"]?.s ?? "") != (uuid ?? "")
+        && ($0["name"]?.s ?? "").trimmingCharacters(in: .whitespaces) == n
+        && ($0["spec"]?.s ?? "").trimmingCharacters(in: .whitespaces) == sp
+    }) {
+      return "已有同名同规格物资：\(n)（规格 \(sp.isEmpty ? "未填" : sp)），不能重复建档"
+    }
+    let now = Date().timeIntervalSince1970 * 1000
+    var ms = materials
+    let matId: String
+    if let uuid, let i = ms.firstIndex(where: { $0["uuid"]?.s == uuid }) {
+      matId = uuid
+      ms[i]["name"] = .str(n); ms[i]["spec"] = .str(sp)
+      ms[i]["unit"] = .str(def.unit.trimmingCharacters(in: .whitespaces))
+      ms[i]["code"] = .str(def.code.trimmingCharacters(in: .whitespaces))
+      ms[i]["category"] = .str(category.trimmingCharacters(in: .whitespaces))
+      ms[i]["nameEn"] = .str(nameEn.trimmingCharacters(in: .whitespaces))
+      ms[i]["defaultWarehouseUuid"] = .str(def.wh)
+      ms[i]["location"] = .str(def.location.trimmingCharacters(in: .whitespaces))
+      ms[i]["warnQty"] = .num(Double(def.warn) ?? 0)
+      ms[i]["price"] = .num(Double(def.price) ?? 0)
+      ms[i]["unitPrice"] = .num(Double(def.price) ?? 0)
+      ms[i]["updatedAt"] = .num(now)
+    } else {
+      matId = UUID().uuidString.lowercased()
+      ms.append(["uuid": .str(matId), "name": .str(n), "spec": .str(sp),
+                 "unit": .str(def.unit.trimmingCharacters(in: .whitespaces)),
+                 "code": .str(def.code.trimmingCharacters(in: .whitespaces)),
+                 "category": .str(category.trimmingCharacters(in: .whitespaces)),
+                 "nameEn": .str(nameEn.trimmingCharacters(in: .whitespaces)),
+                 "defaultWarehouseUuid": .str(def.wh),
+                 "location": .str(def.location.trimmingCharacters(in: .whitespaces)),
+                 "warnQty": .num(Double(def.warn) ?? 0),
+                 "price": .num(Double(def.price) ?? 0),
+                 "unitPrice": .num(Double(def.price) ?? 0),
+                 "createdAt": .num(now), "updatedAt": .num(now)])
+    }
+    collections["materials"] = ms
+    // 规格行整组替换（保留原行 uuid，删掉的行走墓碑）
+    let oldSpecs = (collections["specs"] ?? []).filter { $0["materialUuid"]?.s == matId }
+    let keepIds = Set(rows.map { $0.uuid }.filter { !$0.isEmpty })
+    var tomb = tombstones["specs"] ?? [:]
+    for o in oldSpecs where !keepIds.contains(o["uuid"]?.s ?? "") {
+      tomb[o["uuid"]?.s ?? ""] = now
+    }
+    tombstones["specs"] = tomb
+    var specs = (collections["specs"] ?? []).filter { $0["materialUuid"]?.s != matId }
+    for r in rows {
+      let base = oldSpecs.first { $0["uuid"]?.s == r.uuid } ?? [:]
+      var row = base
+      row["uuid"] = .str(r.uuid.isEmpty ? UUID().uuidString.lowercased() : r.uuid)
+      row["materialUuid"] = .str(matId)
+      row["spec"] = .str(r.spec.trimmingCharacters(in: .whitespaces))
+      row["unit"] = .str(r.unit.trimmingCharacters(in: .whitespaces))
+      row["code"] = .str(r.code.trimmingCharacters(in: .whitespaces))
+      row["price"] = .num(Double(r.price) ?? 0)
+      row["unitPrice"] = .num(Double(r.price) ?? 0)
+      row["location"] = .str(r.location.trimmingCharacters(in: .whitespaces))
+      row["isDefault"] = .bool(r.isDefault)
+      row["warnQty"] = .num(Double(r.warn) ?? 0)
+      row["warehouseUuid"] = .str(r.wh)
+      row["updatedAt"] = .num(now)
+      if row["createdAt"] == nil { row["createdAt"] = .num(now) }
+      specs.append(row)
+    }
+    collections["specs"] = specs
+    save()
+    Task { await syncMerge() }
+    return nil
+  }
+  func exportJSON() -> String {
+    var c: [String:JSONValue] = [:]
+    for k in colls { c[k] = .arr((collections[k] ?? []).map { .obj($0) }) }
+    let j: JSONValue = .obj(["app": .str("大明智仓管家"), "version": .str("11.93"),
+                             "exportedAt": .num(Date().timeIntervalSince1970 * 1000),
+                             "collections": .obj(c)])
+    if let d = try? JSONEncoder().encode(j), let t = String(data: d, encoding: .utf8) { return t }
+    return "{}"
+  }
+  func writeTemp(_ name: String, _ text: String) -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+    try? ("\u{FEFF}" + text).write(to: url, atomically: true, encoding: .utf8)
+    return url
+  }
+  func importJSONFile(_ url: URL) -> String? {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    guard let d = try? Data(contentsOf: url),
+          let j = try? JSONDecoder().decode(JSONValue.self, from: d) else {
+      return "导入失败：文件不是有效的 JSON"
+    }
+    let data = j.o["collections"]?.o ?? j.o["data"]?.o ?? j.o
+    guard data["materials"] != nil || data["records"] != nil else {
+      return "导入失败：文件里没有物资/台账数据"
+    }
+    applyData(data)
+    firstSyncDone = true
+    save()
+    Task { await syncMerge() }
+    return nil
   }
 }
 
@@ -183,14 +1873,21 @@ func typeName(_ t: String) -> String {
   ["IN":"入库","OUT":"出库","TRANSFER":"调拨","SCRAP":"报废","STOCKTAKE":"盘点","TOOL_OUT":"工具借出","TOOL_IN":"工具归还","OPENING":"期初"][t] ?? t
 }
 
-struct BizView: View {
+
+struct BizFormView: View {
   @EnvironmentObject var s: Store
-  @State var type = "IN"
+  @State var type: String
+  var presetMat: Row? = nil
+  init(_ preset: String = "IN", presetMat: Row? = nil) {
+    _type = State(initialValue: preset)
+    self.presetMat = presetMat
+  }
   @State var q = ""
   @State var mat: Row? = nil
   @State var wh = ""
   @State var qty = ""
   @State var recipient = ""
+  @State var recipientUnit = ""
   @State var reason = ""
   @State var note = ""
   @State var done = ""
@@ -198,8 +1895,10 @@ struct BizView: View {
   @State var autoReason = ""
   var body: some View {
     let cells = s.stockCells()
-    NavigationView {
       Form {
+        if type == "IN" {
+          NavigationLink("☁️ 云端待入库（送货单确认入库）") { IntakeView() }
+        }
         Picker("类型", selection: $type) {
           Text("入库").tag("IN"); Text("出库").tag("OUT"); Text("调拨").tag("TRANSFER")
           Text("报废").tag("SCRAP"); Text("盘点").tag("STOCKTAKE")
@@ -254,6 +1953,7 @@ struct BizView: View {
           TextField(type == "STOCKTAKE" ? "实盘数量" : "数量", text: $qty).keyboardType(.decimalPad)
           if type == "OUT" || type == "TOOL_OUT" {
             TextField("领用人/借用人", text: $recipient)
+            TextField("领用单位", text: $recipientUnit)
             RecipientHistory(text: $recipient)
           }
           TextField("事由", text: $reason)
@@ -267,16 +1967,18 @@ struct BizView: View {
               if n > cur { done = "库存不足：该仓现有 \(fmtQ(cur))\(m["unit"]?.s ?? "")"; return }
             }
             s.addRecord(type: type, mat: m, whUuid: wh, qty: n, recipient: recipient,
-                        reason: reason.isEmpty ? defaultReason() : reason, note: note, whToUuid: whTo)
+                        reason: reason.isEmpty ? defaultReason() : reason, note: note, whToUuid: whTo, recipientUnit: recipientUnit)
             done = "已提交，正在同步…"
-            qty = ""; recipient = ""; note = ""
+            qty = ""; recipient = ""; recipientUnit = ""; note = ""
           }.disabled(mat == nil)
           if !done.isEmpty { Text(done).font(.footnote).foregroundColor(.secondary) }
           if !s.msg.isEmpty { Text(s.msg).font(.footnote).foregroundColor(.secondary) }
         }
-      }.navigationTitle("出入库")
-      .onAppear { applyDefaultReason() }
-    }
+      }.navigationTitle(bizTitle)
+      .onAppear { applyDefaultReason(); if mat == nil, let pm = presetMat { mat = pm; wh = pm["defaultWarehouseUuid"]?.s ?? "" } }
+  }
+  var bizTitle: String {
+    ["IN":"入库点验","OUT":"出库点验","TRANSFER":"物资调拨","SCRAP":"废旧物资处理","STOCKTAKE":"新建盘点单","TOOL_OUT":"工具借出","TOOL_IN":"工具归还"][type] ?? "业务办理"
   }
   // 事由默认值（对齐安卓）：入库→入库记录；出库分类含「生活」→生活自用，否则工作自用。
   // 仅当事由为空或仍是上次自动填的值时回填，手填内容不覆盖。
@@ -309,94 +2011,6 @@ struct BizView: View {
   }
 }
 
-struct LedgerView: View {
-  @EnvironmentObject var s: Store
-  @State var q = ""
-  @State var filter = "全部"
-  var body: some View {
-    let recs = s.records.filter { r in
-      if filter != "全部" && typeName(r["type"]?.s ?? "") != filter { return false }
-      if q.isEmpty { return true }
-      let hay = [r["materialName"]?.s ?? "", r["recipient"]?.s ?? "", r["reason"]?.s ?? "", r["note"]?.s ?? ""].joined(separator: " ")
-      return hay.localizedCaseInsensitiveContains(q)
-    }.sorted { ($0["ts"]?.n ?? 0) > ($1["ts"]?.n ?? 0) }
-    NavigationView {
-      List {
-        Picker("类型", selection: $filter) {
-          ForEach(["全部","入库","出库","调拨","报废","盘点","工具借出","工具归还"], id: \.self) { Text($0).tag($0) }
-        }.pickerStyle(.segmented)
-        ForEach(Array(recs.prefix(300).enumerated()), id: \.offset) { _, r in
-          VStack(alignment: .leading, spacing: 2) {
-            HStack {
-              Text("\(typeName(r["type"]?.s ?? "")) · \(r["materialName"]?.s ?? "")").font(.headline)
-              Spacer()
-              Text(fmtQ(r["qty"]?.n ?? 0) + (r["materialUnit"]?.s ?? ""))
-            }
-            Text([fmtDate(r["ts"]?.n ?? 0), r["recipient"]?.s ?? "", r["operator"]?.s ?? "", r["reason"]?.s ?? ""]
-              .filter { !$0.isEmpty }.joined(separator: " · "))
-              .font(.caption).foregroundColor(.secondary)
-          }
-        }
-      }
-      .navigationTitle("台账 (\(recs.count))")
-      .searchable(text: $q, prompt: "物资/领用人/事由")
-      .refreshable { await s.syncMerge() }
-    }
-  }
-}
-
-struct SyncView: View {
-  @EnvironmentObject var s: Store
-  @State var confirmDown = false
-  var body: some View {
-    NavigationView {
-      List {
-        Section("账号") {
-          HStack { Text("用户"); Spacer(); Text(s.user) }
-          HStack { Text("角色"); Spacer(); Text(s.role == "admin" ? "管理员" : s.role) }
-          Button("退出登录", role: .destructive) { s.logout() }
-        }
-        Section("数据") {
-          HStack { Text("物资"); Spacer(); Text("\(s.materials.count)") }
-          HStack { Text("台账"); Spacer(); Text("\(s.records.count)") }
-          HStack { Text("仓库"); Spacer(); Text("\(s.warehouses.count)") }
-          HStack { Text("上次同步"); Spacer(); Text(s.lastSync > 0 ? fmtDate(s.lastSync) : "未同步") }
-        }
-        Section("同步") {
-          Button(s.busy ? "同步中…" : "双向合并同步") { Task { await s.syncMerge() } }.disabled(s.busy)
-          Button("云端覆盖本地", role: .destructive) { confirmDown = true }.disabled(s.busy)
-          if !s.msg.isEmpty { Text(s.msg).font(.footnote).foregroundColor(.secondary) }
-        }
-        Section("说明") {
-          Text("大明智仓管家 v11.93（对齐安卓版）：云账号登录、多端同步、物资档案、仓库档案、仪表盘、出入库、台账。数据与安卓/网页版同一云端，离线可查，联网同步。")
-            .font(.footnote).foregroundColor(.secondary)
-        }
-      }
-      .navigationTitle("同步")
-      .confirmationDialog("用云端数据覆盖本机？本机未同步改动会丢失。", isPresented: $confirmDown) {
-        Button("覆盖", role: .destructive) { Task { await s.pullDown() } }
-        Button("取消", role: .cancel) {}
-      }
-    }
-  }
-}
-
-struct MoreView: View {
-  var body: some View {
-    NavigationView {
-      List {
-        NavigationLink("📊 仪表盘 / 库存健康") { DashboardView() }
-        NavigationLink("🏭 仓库档案") { WarehouseListView() }
-        NavigationLink("🔧 工具借还（未还清单）") { ToolLoansView() }
-        NavigationLink("💊 药品领用/归还") { MedicineView() }
-        NavigationLink("☁️ 云端待入库") { IntakeView() }
-        NavigationLink("导出 CSV") { ExportView() }
-        NavigationLink("📝 备忘录") { MemoListView() }
-        NavigationLink("👥 用户管理") { UserAdminView() }
-      }.navigationTitle("更多")
-    }
-  }
-}
 
 struct ToolLoansView: View {
   @EnvironmentObject var s: Store
@@ -919,114 +2533,6 @@ struct RecipientHistory: View {
   }
 }
 
-// ---------- 物资新增 / 编辑（对齐安卓档案字段与查重） ----------
-struct MaterialEditView: View {
-  @EnvironmentObject var s: Store
-  var mat: Row?
-  @Environment(\.dismiss) var dismiss
-  @State var code = ""
-  @State var name = ""
-  @State var spec = ""
-  @State var unit = ""
-  @State var category = ""
-  @State var nameEn = ""
-  @State var wh = ""
-  @State var location = ""
-  @State var warn = ""
-  @State var msg = ""
-  @State var loaded = false
-  var sameName: [Row] {
-    let n = name.trimmingCharacters(in: .whitespaces)
-    guard mat == nil, !n.isEmpty else { return [] }
-    return Array(s.materials.filter { ($0["name"]?.s ?? "").localizedCaseInsensitiveContains(n) }.prefix(8))
-  }
-  var body: some View {
-    Form {
-      Section("物资档案") {
-        TextField("编码", text: $code).autocapitalization(.none)
-        TextField("名称（必填）", text: $name)
-        ForEach(Array(sameName.enumerated()), id: \.offset) { _, m in
-          Button {
-            name = m["name"]?.s ?? ""; spec = m["spec"]?.s ?? ""; unit = m["unit"]?.s ?? ""
-          } label: {
-            Text("已有同名：\(m["name"]?.s ?? "")（规格 \(m["spec"]?.s ?? "") · 编码 \(m["code"]?.s ?? "")）点选回填")
-              .font(.caption).foregroundColor(Color.dmBlue)
-          }
-        }
-        TextField("规格", text: $spec)
-        TextField("单位", text: $unit)
-        TextField("分类", text: $category)
-        TextField("英文名", text: $nameEn).autocapitalization(.none)
-        Picker("默认仓库", selection: $wh) {
-          Text("请选择").tag("")
-          ForEach(Array(s.warehouses.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }.enumerated()), id: \.offset) { _, w in
-            Text(w["name"]?.s ?? "").tag(w["uuid"]?.s ?? "")
-          }
-        }
-        TextField("位置", text: $location)
-        TextField("预警值（默认 0）", text: $warn).keyboardType(.decimalPad)
-      }
-      Button(mat == nil ? "新增物资" : "保存修改") { save() }
-        .foregroundColor(Color.dmBlue)
-      if !msg.isEmpty { Text(msg).font(.footnote).foregroundColor(Color.dmRed) }
-    }
-    .navigationTitle(mat == nil ? "新增物资" : "编辑物资")
-    .toolbar {
-      ToolbarItem(placement: .cancellationAction) {
-        Button("取消") { dismiss() }
-      }
-    }
-    .onAppear {
-      if !loaded {
-        loaded = true
-        if let m = mat {
-          code = m["code"]?.s ?? ""; name = m["name"]?.s ?? ""; spec = m["spec"]?.s ?? ""
-          unit = m["unit"]?.s ?? ""; category = m["category"]?.s ?? ""; nameEn = m["nameEn"]?.s ?? ""
-          wh = m["defaultWarehouseUuid"]?.s ?? ""; location = m["location"]?.s ?? ""
-          warn = fmtQ(m["warnQty"]?.n ?? 0)
-        }
-      }
-    }
-  }
-  func save() {
-    let w = warn.trimmingCharacters(in: .whitespaces)
-    guard w.isEmpty || Double(w) != nil else { msg = "预警值请填数字"; return }
-    if let e = s.saveMaterial(uuid: mat?["uuid"]?.s, code: code, name: name, spec: spec,
-                              unit: unit, category: category, nameEn: nameEn, whUuid: wh,
-                              location: location, warnQty: Double(w) ?? 0) {
-      msg = e
-    } else {
-      dismiss()
-    }
-  }
-}
-
-// ---------- 仓库档案（对齐安卓 🏭 仓库档案） ----------
-struct WarehouseListView: View {
-  @EnvironmentObject var s: Store
-  var body: some View {
-    let cells = s.stockCells()
-    let sorted = s.warehouses.sorted { ($0["name"]?.s ?? "") < ($1["name"]?.s ?? "") }
-    List {
-      ForEach(Array(sorted.enumerated()), id: \.offset) { _, w in
-        let wid = w["uuid"]?.s ?? ""
-        let inWh = cells.values.compactMap { $0[wid] }.filter { $0 > 0 }
-        NavigationLink(destination: WarehouseDetail(wh: w)) {
-          HStack {
-            Text("🏭 " + (w["name"]?.s ?? "")).font(.headline).foregroundColor(Color.dmText)
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-              Text("\(inWh.count) 种物资").foregroundColor(Color.dmBlue)
-              Text("库存合计 \(fmtQ(inWh.reduce(0, +)))").font(.caption).foregroundColor(.secondary)
-            }
-          }
-        }
-      }
-      if sorted.isEmpty { Text("暂无仓库档案").foregroundColor(.secondary) }
-    }.navigationTitle("🏭 仓库档案 (\(sorted.count))")
-    .refreshable { await s.syncMerge() }
-  }
-}
 
 struct WarehouseDetail: View {
   @EnvironmentObject var s: Store

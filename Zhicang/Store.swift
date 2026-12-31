@@ -216,7 +216,7 @@ import CryptoKit
       } else { msg = "同步失败：" + (j.o["msg"]?.s ?? j.o["error"]?.s ?? "未知") }
     } catch { msg = "同步失败：网络异常" }
   }
-  func addRecord(type: String, mat: Row, whUuid: String, qty: Double, recipient: String, reason: String, note: String, whToUuid: String = "", batch: String = "") {
+  func addRecord(type: String, mat: Row, whUuid: String, qty: Double, recipient: String, reason: String, note: String, whToUuid: String = "", batch: String = "", recipientUnit: String = "") {
     let now = Date().timeIntervalSince1970 * 1000
     var r: Row = [
       "uuid": .str(UUID().uuidString.lowercased()),
@@ -225,7 +225,7 @@ import CryptoKit
       "materialSpec": .str(mat["spec"]?.s ?? ""),
       "materialUnit": .str(mat["unit"]?.s ?? ""),
       "type": .str(type), "qty": .num(qty),
-      "recipient": .str(recipient), "recipientUnit": .str(""),
+      "recipient": .str(recipient), "recipientUnit": .str(recipientUnit),
       "operator": .str(user), "reason": .str(reason), "note": .str(note),
       "ts": .num(now), "batchUuid": .str(UUID().uuidString.lowercased()),
       "updatedAt": .num(now),

@@ -3117,15 +3117,10 @@ struct PredictDetailView: View {
         }
         row("置信度", predConfidenceLine(p))
         if p.anomalyWarn {
-          Text("⚠ 异常消耗预警：近7天日均 " + predFmt(p.w7.daily) + p.unit
-            + "，已达近90天日均 " + predFmt(p.w90.daily) + p.unit + " 的2倍以上，请留意浪费、重复领用或工程量变化。")
-            .font(.footnote).foregroundColor(Color.dmRed)
+          Text(predAnomalyWarnLine(p)).font(.footnote).foregroundColor(Color.dmRed)
         }
         if !p.anomalies.isEmpty {
-          Text("一次性大额领用 \(p.anomalies.count) 笔："
-            + p.anomalies.map { predDateStr($0.0) + " " + predFmt($0.1) + p.unit }.joined(separator: "；")
-            + "。当前" + (excludeAnomaly ? "已排除" : "已计入") + "消耗速度。")
-            .font(.footnote).foregroundColor(.secondary)
+          Text(predAnomaliesLine(p, excludeAnomaly)).font(.footnote).foregroundColor(.secondary)
           Toggle("预测时不含异常大额", isOn: $excludeAnomaly)
         }
         Stepper("补货提前量：\(leadDays) 天", value: $leadDays, in: 0...90)
@@ -3332,9 +3327,7 @@ struct PredictHomeView: View {
         ForEach(Array(warnList.prefix(50))) { p in
           VStack(alignment: .leading, spacing: 3) {
             PredictCard(p: p)
-            Text("近7天日均 " + predFmt(p.w7.daily) + p.unit + "（\(p.w7.count)笔）"
-              + " vs 近90天日均 " + predFmt(p.w90.daily) + p.unit + "（\(p.w90.count)笔）")
-              .font(.caption).foregroundColor(Color.dmRed)
+            Text(predWarnCompareLine(p)).font(.caption).foregroundColor(Color.dmRed)
           }
         }
       }
@@ -3385,5 +3378,23 @@ func predReplenishLine(_ it: PredReplenishItem) -> String {
   t += " · 日均" + predFmt(it.rate)
   t += " · 建议补 " + predFmt(it.suggestQty) + it.unit
   t += it.price > 0 ? " · ¥" + predFmt(it.budget) : " · 单价未填"
+  return t
+}
+
+func predAnomalyWarnLine(_ p: Prediction) -> String {
+  var t = "⚠ 异常消耗预警：近7天日均 " + predFmt(p.w7.daily) + p.unit
+  t += "，已达近90天日均 " + predFmt(p.w90.daily) + p.unit
+  t += " 的2倍以上，请留意浪费、重复领用或工程量变化。"
+  return t
+}
+func predAnomaliesLine(_ p: Prediction, _ exclude: Bool) -> String {
+  var t = "一次性大额领用 \(p.anomalies.count) 笔："
+  t += p.anomalies.map { predDateStr($0.0) + " " + predFmt($0.1) + p.unit }.joined(separator: "；")
+  t += "。当前" + (exclude ? "已排除" : "已计入") + "消耗速度。"
+  return t
+}
+func predWarnCompareLine(_ p: Prediction) -> String {
+  var t = "近7天日均 " + predFmt(p.w7.daily) + p.unit + "（\(p.w7.count)笔）"
+  t += " vs 近90天日均 " + predFmt(p.w90.daily) + p.unit + "（\(p.w90.count)笔）"
   return t
 }

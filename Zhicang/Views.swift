@@ -2885,12 +2885,12 @@ func predSearchMatch(_ m: Row, _ q: String) -> Bool {
   }
   return false
 }
-func predGroupedRecords(_ s: Store) -> [String:[Row]] {
+@MainActor func predGroupedRecords(_ s: Store) -> [String:[Row]] {
   var map: [String:[Row]] = [:]
   for r in s.records { map[r["materialUuid"]?.s ?? "", default: []].append(r) }
   return map
 }
-func predAll(_ s: Store, leadDays: Double, excludeAnomaly: Bool) -> [Prediction] {
+@MainActor func predAll(_ s: Store, leadDays: Double, excludeAnomaly: Bool) -> [Prediction] {
   let cells = s.stockCells()
   let grouped = predGroupedRecords(s)
   let now = Date().timeIntervalSince1970 * 1000
@@ -3115,8 +3115,7 @@ struct PredictDetailView: View {
         if let re = p.reorderTs, p.status != "no-data", p.status != "insufficient", p.status != "stale" {
           row("建议补货日期", predDateStr(max(re, now)) + " 前（提前量\(leadDays)天）")
         }
-        row("置信度", p.confidenceText + "（出库\(p.outCount)笔，近30天\(p.w30.count)笔，近90天\(p.w90.count)笔"
-          + (p.lastTs > 0 ? "，上次出库 " + predDateStr(p.lastTs) : "") + "）")
+        row("置信度", predConfidenceLine(p))
         if p.anomalyWarn {
           Text("⚠ 异常消耗预警：近7天日均 " + predFmt(p.w7.daily) + p.unit
             + "，已达近90天日均 " + predFmt(p.w90.daily) + p.unit + " 的2倍以上，请留意浪费、重复领用或工程量变化。")
@@ -3308,12 +3307,7 @@ struct PredictHomeView: View {
               Text("预算 ¥" + predFmt(g.budget)).foregroundColor(Color.dmBlue)
             }
             ForEach(g.items) { it in
-              Text(it.name + (it.spec.isEmpty ? "" : "（" + it.spec + "）")
-                + " 现存" + predFmt(it.stock) + it.unit
-                + " · 日均" + predFmt(it.rate)
-                + " · 建议补 " + predFmt(it.suggestQty) + it.unit
-                + (it.price > 0 ? " · ¥" + predFmt(it.budget) : " · 单价未填"))
-                .font(.system(size: 13))
+              Text(predReplenishLine(it)).font(.system(size: 13))
             }
           }
         }
@@ -3377,4 +3371,19 @@ struct PredictHomeView: View {
     }
     return lines.joined(separator: "\r\n")
   }
+}
+
+func predConfidenceLine(_ p: Prediction) -> String {
+  var t = p.confidenceText + "（出库\(p.outCount)笔，近30天\(p.w30.count)笔，近90天\(p.w90.count)笔"
+  if p.lastTs > 0 { t += "，上次出库 " + predDateStr(p.lastTs) }
+  return t + "）"
+}
+func predReplenishLine(_ it: PredReplenishItem) -> String {
+  var t = it.name
+  if !it.spec.isEmpty { t += "（" + it.spec + "）" }
+  t += " 现存" + predFmt(it.stock) + it.unit
+  t += " · 日均" + predFmt(it.rate)
+  t += " · 建议补 " + predFmt(it.suggestQty) + it.unit
+  t += it.price > 0 ? " · ¥" + predFmt(it.budget) : " · 单价未填"
+  return t
 }

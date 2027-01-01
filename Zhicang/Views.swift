@@ -384,6 +384,22 @@ func menuRow(_ icon: String, _ title: String, _ sub: String) -> some View {
   }.padding(.vertical, 4)
 }
 
+func lowSpecTitle(_ item: LowSpecItem) -> String {
+  let specName: String = item.spec?["spec"]?.s ?? ""
+  let matName: String = item.mat["name"]?.s ?? ""
+  if specName.isEmpty { return matName }
+  return matName + "（" + specName + "）"
+}
+func lowSpecUnit(_ item: LowSpecItem) -> String {
+  let u: String = item.spec?["unit"]?.s ?? ""
+  if !u.isEmpty { return u }
+  return item.mat["unit"]?.s ?? ""
+}
+func lowSpecLoc(_ item: LowSpecItem) -> String {
+  let loc: String = item.spec?["location"]?.s ?? ""
+  if !loc.isEmpty { return loc }
+  return item.mat["location"]?.s ?? ""
+}
 struct TrendChart: View {
   @EnvironmentObject var s: Store
   var body: some View {
@@ -507,26 +523,23 @@ struct QueryView: View {
     List {
       if mode == "warn" {
         // 分规格预警（安卓 v11.76）：每行一个低于预警值的规格
-        let lows = s.lowStockSpecs(sc).filter { item in
-          q.isEmpty || [item.mat["name"]?.s ?? "", item.spec?["spec"]?.s ?? "",
-                        item.mat["code"]?.s ?? "", item.spec?["location"]?.s ?? ""]
-            .joined(separator: " ").localizedCaseInsensitiveContains(q)
+        let lows: [LowSpecItem] = s.lowStockSpecs(sc).filter { item in
+          if q.isEmpty { return true }
+          let hay: String = lowSpecTitle(item) + " " + (item.mat["code"]?.s ?? "")
+            + " " + lowSpecLoc(item)
+          return hay.localizedCaseInsensitiveContains(q)
         }
         ForEach(Array(lows.enumerated()), id: \.offset) { _, item in
           NavigationLink(destination: MaterialDetail(mat: item.mat,
                                                      cells: cells[item.mat["uuid"]?.s ?? ""] ?? [:])) {
             VStack(alignment: .leading, spacing: 3) {
               HStack {
-                Text((item.mat["name"]?.s ?? "")
-                     + ((item.spec?["spec"]?.s ?? "").isEmpty ? "" : "（" + (item.spec?["spec"]?.s ?? "") + "）"))
-                  .font(.headline).foregroundColor(Color.dmRed)
+                Text(lowSpecTitle(item)).font(.headline).foregroundColor(Color.dmRed)
                 Spacer()
-                Text(fmtQ(item.stock) + ((item.spec?["unit"]?.s ?? "").isEmpty
-                     ? (item.mat["unit"]?.s ?? "") : (item.spec?["unit"]?.s ?? "")))
-                  .foregroundColor(Color.dmRed)
+                Text(fmtQ(item.stock) + lowSpecUnit(item)).foregroundColor(Color.dmRed)
               }
               Text("预警值 \(fmtQ(item.warn)) · 缺口 \(fmtQ(max(0, item.warn - item.stock)))"
-                   + ((item.spec?["location"]?.s ?? "").isEmpty ? "" : " · 📍" + (item.spec?["location"]?.s ?? "")))
+                   + (lowSpecLoc(item).isEmpty ? "" : " · 📍" + lowSpecLoc(item)))
                 .font(.caption).foregroundColor(.secondary)
             }
           }.listRowBackground(Color.dmRed.opacity(0.10))
@@ -1492,9 +1505,7 @@ struct DevicesView: View {
       Section("登录设备 · 多设备同时在线") {
         ForEach(Array(devices.enumerated()), id: \.offset) { _, d in
           VStack(alignment: .leading, spacing: 3) {
-            Text((d["name"]?.s ?? d["dev"]?.s ?? "未知设备")
-                 + ((d["plat"]?.s ?? "").isEmpty ? "" : " · " + (d["plat"]?.s ?? ""))
-                 + (d["current"] == .bool(true) ? "（本机）" : "")).font(.headline)
+            Text(deviceTitle(d)).font(.headline)
             Text("最近活跃：" + ((d["last"]?.n ?? 0) > 0 ? fmtDate(d["last"]?.n ?? 0) : "未知"))
               .font(.caption).foregroundColor(.secondary)
             if d["current"] != .bool(true) {
@@ -1518,6 +1529,14 @@ struct DevicesView: View {
       }
     }.navigationTitle("登录设备")
     .task { await load() }
+  }
+  func deviceTitle(_ d: Row) -> String {
+    var t: String = d["name"]?.s ?? ""
+    if t.isEmpty { t = d["dev"]?.s ?? "未知设备" }
+    let plat: String = d["plat"]?.s ?? ""
+    if !plat.isEmpty { t += " · " + plat }
+    if d["current"] == .bool(true) { t += "（本机）" }
+    return t
   }
   func load() async {
     if let j = await s.cloudGet("/api/devices") {
@@ -3289,23 +3308,18 @@ struct DashboardView: View {
       }
       Section("库存健康 · 低库存预警 (\(low.count) 个规格)") {
         ForEach(Array(low.prefix(50).enumerated()), id: \.offset) { _, item in
-          let m = item.mat
-          let unit = (item.spec?["unit"]?.s ?? "").isEmpty
-            ? (m["unit"]?.s ?? "") : (item.spec?["unit"]?.s ?? "")
-          NavigationLink(destination: MaterialDetail(mat: m, cells: cells[m["uuid"]?.s ?? ""] ?? [:])) {
+          NavigationLink(destination: MaterialDetail(mat: item.mat,
+                                                     cells: cells[item.mat["uuid"]?.s ?? ""] ?? [:])) {
             HStack {
               VStack(alignment: .leading, spacing: 2) {
-                Text((m["name"]?.s ?? "")
-                     + ((item.spec?["spec"]?.s ?? "").isEmpty ? "" : "（" + (item.spec?["spec"]?.s ?? "") + "）"))
-                  .font(.headline).foregroundColor(Color.dmRed)
-                Text([(item.spec?["location"]?.s ?? m["location"]?.s ?? "").isEmpty
-                        ? "" : "📍" + (item.spec?["location"]?.s ?? m["location"]?.s ?? "")]
-                  .filter { !$0.isEmpty }.joined(separator: " · "))
-                  .font(.caption).foregroundColor(.secondary)
+                Text(lowSpecTitle(item)).font(.headline).foregroundColor(Color.dmRed)
+                if !lowSpecLoc(item).isEmpty {
+                  Text("📍" + lowSpecLoc(item)).font(.caption).foregroundColor(.secondary)
+                }
               }
               Spacer()
               VStack(alignment: .trailing, spacing: 2) {
-                Text(fmtQ(item.stock) + unit).foregroundColor(Color.dmRed)
+                Text(fmtQ(item.stock) + lowSpecUnit(item)).foregroundColor(Color.dmRed)
                 Text(item.warn > item.stock ? "缺口 \(fmtQ(item.warn - item.stock))"
                                              : "预警 \(fmtQ(item.warn))")
                   .font(.caption).foregroundColor(.secondary)

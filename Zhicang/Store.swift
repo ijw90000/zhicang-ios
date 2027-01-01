@@ -4,6 +4,13 @@ import CryptoKit
 import UIKit
 #endif
 
+struct LowSpecItem {
+  var mat: Row
+  var spec: Row?
+  var specKey: String
+  var stock: Double
+  var warn: Double
+}
 @MainActor final class Store: ObservableObject {
   @Published var user: String = ""
   @Published var role: String = ""
@@ -262,9 +269,8 @@ import UIKit
     return (m?["location"]?.s ?? "").trimmingCharacters(in: .whitespaces)
   }
   // 分规格低库存（安卓 v11.76：规格 warnQty>0 且该规格库存<=预警值；无规格行回落档案预警）
-  func lowStockSpecs(_ sc: [String:[String:[String:Double]]])
-      -> [(mat: Row, spec: Row?, specKey: String, stock: Double, warn: Double)] {
-    var out: [(Row, Row?, String, Double, Double)] = []
+  func lowStockSpecs(_ sc: [String:[String:[String:Double]]]) -> [LowSpecItem] {
+    var out: [LowSpecItem] = []
     for m in materials {
       let uuid = m["uuid"]?.s ?? ""
       let rows = specRows(uuid)
@@ -273,18 +279,18 @@ import UIKit
         let stock = specTotal(uuid, specKeyOf(m["spec"]?.s ?? ""), sc)
           + ((sc[uuid] ?? [:]).filter { $0.key != specKeyOf(m["spec"]?.s ?? "") }
               .values.flatMap { $0.values }.reduce(0, +))
-        if warn > 0 && stock <= warn { out.append((m, nil, "", stock, warn)) }
+        if warn > 0 && stock <= warn { out.append(LowSpecItem(mat: m, spec: nil, specKey: "", stock: stock, warn: warn)) }
       } else {
         for sp in rows {
           let warn = sp["warnQty"]?.n ?? sp["warn"]?.n ?? 0
           guard warn > 0 else { continue }
           let key = sp["uuid"]?.s ?? ""
           let stock = specTotal(uuid, key, sc)
-          if stock <= warn { out.append((m, sp, key, stock, warn)) }
+          if stock <= warn { out.append(LowSpecItem(mat: m, spec: sp, specKey: key, stock: stock, warn: warn)) }
         }
       }
     }
-    return out.sorted { ($0.4 - $0.3) > ($1.4 - $1.3) }
+    return out.sorted { ($0.warn - $0.stock) > ($1.warn - $1.stock) }
   }
   func isMedMaterial(_ m: Row?) -> Bool {
     guard let m else { return false }
